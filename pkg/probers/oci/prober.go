@@ -7,27 +7,24 @@ package oci
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"fmt"
 	"os"
-	"slices"
 	"strings"
 
 	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
-	"github.com/openvex/go-vex/pkg/attestation"
 	"github.com/openvex/go-vex/pkg/vex"
 	purl "github.com/package-url/packageurl-go"
 	cattestation "github.com/policylabs/attestation"
-	"github.com/policylabs/collector"
 	"github.com/policylabs/collector/repository/coci"
 	"github.com/policylabs/collector/repository/oci"
 	"github.com/regclient/regclient"
 	"github.com/regclient/regclient/config"
 
+	"github.com/openvex/discovery/internal/attestations"
 	"github.com/openvex/discovery/pkg/discovery/options"
 	doci "github.com/openvex/discovery/pkg/oci"
 )
@@ -35,12 +32,6 @@ import (
 // repositoryEnvVar is the environment variable cosign reads to look for
 // attestations in a repository other than the image's.
 const repositoryEnvVar = "COSIGN_REPOSITORY"
-
-// openvexPredicateTypes are the predicate types of OpenVEX attestations.
-var openvexPredicateTypes = []cattestation.PredicateType{
-	cattestation.PredicateType(attestation.PredicateType),
-	cattestation.PredicateType(vex.TypeURI),
-}
 
 type Prober struct {
 	Options options.Options
@@ -82,15 +73,6 @@ func (pl *platformList) String() string {
 		r = append(r, p.platform.String())
 	}
 	return strings.Join(r, ", ")
-}
-
-// contextFromOptions returns the context in the options set or a new
-// background context if none is defined.
-func contextFromOptions(opts options.Options) context.Context {
-	if opts.Context != nil {
-		return opts.Context
-	}
-	return context.Background()
 }
 
 // proberOptions returns the OCI prober options from the options set or the
@@ -176,7 +158,7 @@ func (di *defaultImplementation) ResolveImageReference(opts options.Options, ref
 	lo := proberOptions(opts)
 
 	desc, err := remote.Get(
-		ref, remote.WithContext(contextFromOptions(opts)), remote.WithAuthFromKeychain(authn.DefaultKeychain),
+		ref, remote.WithContext(attestations.Context(opts)), remote.WithAuthFromKeychain(authn.DefaultKeychain),
 	)
 	if err != nil {
 		return name.Digest{}, fmt.Errorf("fetching image descriptor: %w", err)
@@ -311,72 +293,7 @@ func (di *defaultImplementation) DownloadDocuments(opts options.Options, image n
 	if err != nil {
 		return nil, err
 	}
-
-	initFuncs := make([]collector.InitFunction, 0, len(repos))
-	for _, repo := range repos {
-		initFuncs = append(initFuncs, collector.WithRepository(repo))
-	}
-	agent, err := collector.New(initFuncs...)
-	if err != nil {
-		return nil, fmt.Errorf("creating collector agent: %w", err)
-	}
-
-	envs, err := agent.FetchAttestationsByPredicateType(contextFromOptions(opts), openvexPredicateTypes)
-	if err != nil {
-		return nil, fmt.Errorf("fetching attestations: %w", err)
-	}
-
-	opts.Logger.DebugContext(
-		opts.Context, fmt.Sprintf("image has %d OpenVEX attestations", len(envs)),
-	)
-
-	docs := []*vex.VEX{}
-	for i, env := range envs {
-		doc, err := vexFromEnvelope(env)
-		if err != nil {
-			opts.Logger.WarnContext(
-				opts.Context, fmt.Sprintf("error parsing openvex attestation #%d, ignoring: %v", i, err),
-			)
-			continue
-		}
-		if doc != nil {
-			docs = append(docs, doc)
-		}
-	}
-
-	return docs, nil
-}
-
-// vexFromEnvelope returns the OpenVEX document in an attestation envelope or
-// nil if the envelope does not contain an OpenVEX predicate.
-func vexFromEnvelope(env cattestation.Envelope) (*vex.VEX, error) {
-	statement := env.GetStatement()
-	if statement == nil {
-		return nil, nil
-	}
-
-	predicate := statement.GetPredicate()
-	if predicate == nil || !slices.Contains(openvexPredicateTypes, predicate.GetType()) {
-		return nil, nil
-	}
-
-	switch doc := predicate.GetParsed().(type) {
-	case *vex.VEX:
-		return doc, nil
-	case vex.VEX:
-		return &doc, nil
-	}
-
-	// The predicate was not parsed, read it from its data
-	data := predicate.GetData()
-	if len(data) == 0 {
-		return nil, errors.New("openvex predicate has no data")
-	}
-	doc, err := vex.Parse(data)
-	if err != nil {
-		return nil, fmt.Errorf("parsing openvex predicate: %w", err)
-	}
-	return doc, nil
+	return attestations.FetchAll(opts, repos)
 }
 
 // VerifyOptions checks the options and returns an error if there is something wrong
