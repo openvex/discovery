@@ -7,27 +7,25 @@ package oci
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"fmt"
 	"os"
-	"slices"
 	"strings"
 
 	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
-	"github.com/openvex/go-vex/pkg/attestation"
+	intoto "github.com/in-toto/attestation/go/v1"
 	"github.com/openvex/go-vex/pkg/vex"
 	purl "github.com/package-url/packageurl-go"
 	cattestation "github.com/policylabs/attestation"
-	"github.com/policylabs/collector"
 	"github.com/policylabs/collector/repository/coci"
 	"github.com/policylabs/collector/repository/oci"
 	"github.com/regclient/regclient"
 	"github.com/regclient/regclient/config"
 
+	"github.com/openvex/discovery/internal/attestations"
 	"github.com/openvex/discovery/pkg/discovery/options"
 	doci "github.com/openvex/discovery/pkg/oci"
 )
@@ -35,12 +33,6 @@ import (
 // repositoryEnvVar is the environment variable cosign reads to look for
 // attestations in a repository other than the image's.
 const repositoryEnvVar = "COSIGN_REPOSITORY"
-
-// openvexPredicateTypes are the predicate types of OpenVEX attestations.
-var openvexPredicateTypes = []cattestation.PredicateType{
-	cattestation.PredicateType(attestation.PredicateType),
-	cattestation.PredicateType(vex.TypeURI),
-}
 
 type Prober struct {
 	Options options.Options
@@ -84,15 +76,6 @@ func (pl *platformList) String() string {
 	return strings.Join(r, ", ")
 }
 
-// contextFromOptions returns the context in the options set or a new
-// background context if none is defined.
-func contextFromOptions(opts options.Options) context.Context {
-	if opts.Context != nil {
-		return opts.Context
-	}
-	return context.Background()
-}
-
 // proberOptions returns the OCI prober options from the options set or the
 // defaults if none are defined.
 func proberOptions(opts options.Options) localOptions {
@@ -107,22 +90,9 @@ func proberOptions(opts options.Options) localOptions {
 //
 //nolint:gocritic
 func (prober *Prober) FindDocumentsFromPurl(opts options.Options, p purl.PackageURL) ([]*vex.VEX, error) {
-	if err := prober.impl.VerifyOptions(&prober.Options); err != nil {
-		return nil, fmt.Errorf("verifying options: %w", err)
-	}
-
-	ref, err := prober.impl.PurlToReference(prober.Options, &p)
+	image, err := prober.resolve(p)
 	if err != nil {
-		return nil, fmt.Errorf("translating purl to image reference: %w", err)
-	}
-
-	if ref == nil {
-		return nil, fmt.Errorf("could not resolve image reference from %s", p)
-	}
-
-	image, err := prober.impl.ResolveImageReference(prober.Options, ref)
-	if err != nil {
-		return nil, fmt.Errorf("resolving image reference: %w", err)
+		return nil, err
 	}
 
 	docs, err := prober.impl.DownloadDocuments(prober.Options, image)
@@ -131,6 +101,86 @@ func (prober *Prober) FindDocumentsFromPurl(opts options.Options, p purl.Package
 	}
 
 	return docs, nil
+}
+
+// resolve returns the digest reference of the image a package URL points to.
+//
+//nolint:gocritic
+func (prober *Prober) resolve(p purl.PackageURL) (name.Digest, error) {
+	if err := prober.impl.VerifyOptions(&prober.Options); err != nil {
+		return name.Digest{}, fmt.Errorf("verifying options: %w", err)
+	}
+
+	ref, err := prober.impl.PurlToReference(prober.Options, &p)
+	if err != nil {
+		return name.Digest{}, fmt.Errorf("translating purl to image reference: %w", err)
+	}
+
+	if ref == nil {
+		return name.Digest{}, fmt.Errorf("could not resolve image reference from %s", p)
+	}
+
+	image, err := prober.impl.ResolveImageReference(prober.Options, ref)
+	if err != nil {
+		return name.Digest{}, fmt.Errorf("resolving image reference: %w", err)
+	}
+	return image, nil
+}
+
+// ResolvePurl resolves a package URL to the image it points to and returns
+// it as a subject: the image repository as its name and the image digest.
+//
+//nolint:gocritic
+func (prober *Prober) ResolvePurl(opts options.Options, p purl.PackageURL) (cattestation.Subject, error) {
+	image, err := prober.resolve(p)
+	if err != nil {
+		return nil, err
+	}
+
+	algo, value, ok := strings.Cut(image.DigestStr(), ":")
+	if !ok {
+		return nil, fmt.Errorf("unable to read digest of image %s", image)
+	}
+
+	return &intoto.ResourceDescriptor{
+		Name:   image.Context().Name(),
+		Digest: map[string]string{algo: value},
+	}, nil
+}
+
+// FindDocumentsFromSubject searches for the OpenVEX documents attached to an
+// image already resolved with ResolvePurl.
+func (prober *Prober) FindDocumentsFromSubject(opts options.Options, subject cattestation.Subject) ([]*vex.VEX, error) {
+	if err := prober.impl.VerifyOptions(&prober.Options); err != nil {
+		return nil, fmt.Errorf("verifying options: %w", err)
+	}
+
+	image, err := subjectToImage(subject)
+	if err != nil {
+		return nil, err
+	}
+
+	docs, err := prober.impl.DownloadDocuments(prober.Options, image)
+	if err != nil {
+		return nil, fmt.Errorf("downloading documents from registry for %s: %w", image, err)
+	}
+	return docs, nil
+}
+
+// subjectToImage returns the digest reference of the image a subject
+// generated by ResolvePurl describes.
+func subjectToImage(subject cattestation.Subject) (name.Digest, error) {
+	if subject == nil || subject.GetName() == "" {
+		return name.Digest{}, errors.New("subject has no image repository")
+	}
+	for algo, value := range subject.GetDigest() {
+		image, err := name.NewDigest(fmt.Sprintf("%s@%s:%s", subject.GetName(), algo, value))
+		if err != nil {
+			return name.Digest{}, fmt.Errorf("parsing image reference from subject: %w", err)
+		}
+		return image, nil
+	}
+	return name.Digest{}, errors.New("subject has no image digest")
 }
 
 // PurlToReference reads a purl and generates an image reference. It uses GGCR's
@@ -176,7 +226,7 @@ func (di *defaultImplementation) ResolveImageReference(opts options.Options, ref
 	lo := proberOptions(opts)
 
 	desc, err := remote.Get(
-		ref, remote.WithContext(contextFromOptions(opts)), remote.WithAuthFromKeychain(authn.DefaultKeychain),
+		ref, remote.WithContext(attestations.Context(opts)), remote.WithAuthFromKeychain(authn.DefaultKeychain),
 	)
 	if err != nil {
 		return name.Digest{}, fmt.Errorf("fetching image descriptor: %w", err)
@@ -311,72 +361,7 @@ func (di *defaultImplementation) DownloadDocuments(opts options.Options, image n
 	if err != nil {
 		return nil, err
 	}
-
-	initFuncs := make([]collector.InitFunction, 0, len(repos))
-	for _, repo := range repos {
-		initFuncs = append(initFuncs, collector.WithRepository(repo))
-	}
-	agent, err := collector.New(initFuncs...)
-	if err != nil {
-		return nil, fmt.Errorf("creating collector agent: %w", err)
-	}
-
-	envs, err := agent.FetchAttestationsByPredicateType(contextFromOptions(opts), openvexPredicateTypes)
-	if err != nil {
-		return nil, fmt.Errorf("fetching attestations: %w", err)
-	}
-
-	opts.Logger.DebugContext(
-		opts.Context, fmt.Sprintf("image has %d OpenVEX attestations", len(envs)),
-	)
-
-	docs := []*vex.VEX{}
-	for i, env := range envs {
-		doc, err := vexFromEnvelope(env)
-		if err != nil {
-			opts.Logger.WarnContext(
-				opts.Context, fmt.Sprintf("error parsing openvex attestation #%d, ignoring: %v", i, err),
-			)
-			continue
-		}
-		if doc != nil {
-			docs = append(docs, doc)
-		}
-	}
-
-	return docs, nil
-}
-
-// vexFromEnvelope returns the OpenVEX document in an attestation envelope or
-// nil if the envelope does not contain an OpenVEX predicate.
-func vexFromEnvelope(env cattestation.Envelope) (*vex.VEX, error) {
-	statement := env.GetStatement()
-	if statement == nil {
-		return nil, nil
-	}
-
-	predicate := statement.GetPredicate()
-	if predicate == nil || !slices.Contains(openvexPredicateTypes, predicate.GetType()) {
-		return nil, nil
-	}
-
-	switch doc := predicate.GetParsed().(type) {
-	case *vex.VEX:
-		return doc, nil
-	case vex.VEX:
-		return &doc, nil
-	}
-
-	// The predicate was not parsed, read it from its data
-	data := predicate.GetData()
-	if len(data) == 0 {
-		return nil, errors.New("openvex predicate has no data")
-	}
-	doc, err := vex.Parse(data)
-	if err != nil {
-		return nil, fmt.Errorf("parsing openvex predicate: %w", err)
-	}
-	return doc, nil
+	return attestations.FetchAll(opts, repos)
 }
 
 // VerifyOptions checks the options and returns an error if there is something wrong

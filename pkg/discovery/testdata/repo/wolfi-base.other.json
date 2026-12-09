@@ -1,0 +1,15 @@
+{
+  "_type": "https://in-toto.io/Statement/v1",
+  "subject": [
+    {
+      "name": "wolfi-base",
+      "digest": {
+        "sha256": "4d31ef1460be2813657ce7ab3cfd0df2a7366a9b72732d4978b2794cbeb8cd32"
+      }
+    }
+  ],
+  "predicateType": "https://example.com/not-openvex/v1",
+  "predicate": {
+    "hello": "world"
+  }
+}

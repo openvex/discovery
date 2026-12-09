@@ -4,11 +4,16 @@
 package discovery
 
 import (
+	"errors"
 	"fmt"
+	"sync"
 
 	"github.com/openvex/go-vex/pkg/vex"
 	purl "github.com/package-url/packageurl-go"
+	"github.com/policylabs/attestation"
+	"github.com/policylabs/collector"
 
+	"github.com/openvex/discovery/internal/attestations"
 	"github.com/openvex/discovery/pkg/discovery/options"
 )
 
@@ -18,6 +23,10 @@ type agentImplementation interface {
 	ParsePurl(string) (*purl.PackageURL, error)
 	GetPackageProbe(options.Options, *purl.PackageURL) (VexProbe, error)
 	FindDocumentsFromPurl(options.Options, VexProbe, *purl.PackageURL) ([]*vex.VEX, error)
+	ResolvePurl(options.Options, SubjectProbe, *purl.PackageURL) (attestation.Subject, error)
+	FindDocumentsFromSubject(options.Options, SubjectProbe, attestation.Subject) ([]*vex.VEX, error)
+	FindDocumentsInRepositories(options.Options, []attestation.Repository, attestation.Subject) ([]*vex.VEX, error)
+	RepositoryFromString(string) (attestation.Repository, error)
 }
 
 type defaultAgentImplementation struct{}
@@ -48,4 +57,58 @@ func (pi *defaultAgentImplementation) FindDocumentsFromPurl(opts options.Options
 		return nil, fmt.Errorf("looking for documents: %w", err)
 	}
 	return docs, nil
+}
+
+// ResolvePurl resolves a package URL to the subject it identifies.
+func (pi *defaultAgentImplementation) ResolvePurl(opts options.Options, pkgProbe SubjectProbe, p *purl.PackageURL) (attestation.Subject, error) {
+	subject, err := pkgProbe.ResolvePurl(opts, *p)
+	if err != nil {
+		return nil, fmt.Errorf("resolving package url: %w", err)
+	}
+	if subject == nil {
+		return nil, errors.New("probe did not return a subject for the package url")
+	}
+	return subject, nil
+}
+
+// FindDocumentsFromSubject looks for documents about a subject in the
+// locations a probe knows about.
+func (pi *defaultAgentImplementation) FindDocumentsFromSubject(opts options.Options, pkgProbe SubjectProbe, subject attestation.Subject) ([]*vex.VEX, error) {
+	docs, err := pkgProbe.FindDocumentsFromSubject(opts, subject)
+	if err != nil {
+		return nil, fmt.Errorf("looking for documents: %w", err)
+	}
+	return docs, nil
+}
+
+// FindDocumentsInRepositories looks for documents attested about a subject
+// in a list of attestation repositories.
+func (pi *defaultAgentImplementation) FindDocumentsInRepositories(opts options.Options, repos []attestation.Repository, subject attestation.Subject) ([]*vex.VEX, error) {
+	docs, err := attestations.FetchBySubject(opts, repos, subject)
+	if err != nil {
+		return nil, fmt.Errorf("looking for documents in repositories: %w", err)
+	}
+	return docs, nil
+}
+
+var (
+	loadRepositoryTypes    sync.Once
+	errLoadRepositoryTypes error
+)
+
+// RepositoryFromString builds an attestation repository from a collector
+// init string, for example "github:org/repo".
+func (pi *defaultAgentImplementation) RepositoryFromString(init string) (attestation.Repository, error) {
+	loadRepositoryTypes.Do(func() {
+		errLoadRepositoryTypes = collector.LoadDefaultRepositoryTypes()
+	})
+	if errLoadRepositoryTypes != nil {
+		return nil, fmt.Errorf("loading repository types: %w", errLoadRepositoryTypes)
+	}
+
+	repo, err := collector.RepositoryFromString(init)
+	if err != nil {
+		return nil, fmt.Errorf("building repository: %w", err)
+	}
+	return repo, nil
 }

@@ -6,6 +6,7 @@ package discovery
 import (
 	"github.com/openvex/go-vex/pkg/vex"
 	purl "github.com/package-url/packageurl-go"
+	"github.com/policylabs/attestation"
 
 	"github.com/openvex/discovery/pkg/discovery/options"
 )
@@ -20,4 +21,16 @@ import (
 type VexProbe interface {
 	FindDocumentsFromPurl(options.Options, purl.PackageURL) ([]*vex.VEX, error)
 	SetOptions(options.Options)
+}
+
+// SubjectProbe is a VexProbe that can resolve a package URL to the subject
+// it identifies: the coordinates where the package lives and its digests.
+//
+// When a probe implements it, the agent resolves the package URL only once
+// and uses the subject to look for documents in the probe and in the
+// repositories added to the agent.
+type SubjectProbe interface {
+	VexProbe
+	ResolvePurl(options.Options, purl.PackageURL) (attestation.Subject, error)
+	FindDocumentsFromSubject(options.Options, attestation.Subject) ([]*vex.VEX, error)
 }

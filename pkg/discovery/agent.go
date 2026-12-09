@@ -6,12 +6,16 @@ package discovery
 //go:generate go run github.com/maxbrunsfeld/counterfeiter/v6 -generate
 
 import (
+	"errors"
 	"fmt"
 	"sync"
 
+	intoto "github.com/in-toto/attestation/go/v1"
 	"github.com/openvex/go-vex/pkg/vex"
 	purl "github.com/package-url/packageurl-go"
+	"github.com/policylabs/attestation"
 
+	"github.com/openvex/discovery/internal/attestations"
 	"github.com/openvex/discovery/pkg/discovery/options"
 	"github.com/openvex/discovery/pkg/probers/oci"
 )
@@ -52,6 +56,11 @@ func UnregisterDrivers() {
 type Agent struct {
 	impl    agentImplementation
 	Options options.Options
+
+	// repositories are the attestation repositories where the agent looks
+	// for documents by subject, in addition to the locations the probers
+	// know about.
+	repositories []attestation.Repository
 }
 
 // NewAgent creates a new discovery agent
@@ -66,8 +75,31 @@ func (agent *Agent) SetImplementation(impl agentImplementation) {
 	agent.impl = impl
 }
 
+// AddRepository adds attestation repositories to the agent. The agent looks
+// in them for OpenVEX attestations about the artifacts it probes, querying
+// them by the artifact digests.
+func (agent *Agent) AddRepository(repos ...attestation.Repository) {
+	agent.repositories = append(agent.repositories, repos...)
+}
+
+// AddRepositoryFromString adds an attestation repository to the agent built
+// from a collector init string, for example "github:org/repo" to read from
+// the GitHub attestations store of a repository.
+func (agent *Agent) AddRepositoryFromString(init string) error {
+	repo, err := agent.impl.RepositoryFromString(init)
+	if err != nil {
+		return fmt.Errorf("adding repository %q: %w", init, err)
+	}
+	agent.AddRepository(repo)
+	return nil
+}
+
 // ProbePURL examines an PackageURL and retrieves all the OpenVEX documents
 // it can find by testing known locations of its identifiers and type.
+//
+// When the probe of the purl type supports it, the package URL is resolved
+// only once to the coordinates and digest of the package. The digest is then
+// used to look for documents in the repositories added to the agent.
 func (agent *Agent) ProbePurl(purlString string) ([]*vex.VEX, error) {
 	p, err := agent.impl.ParsePurl(purlString)
 	if err != nil {
@@ -79,13 +111,60 @@ func (agent *Agent) ProbePurl(purlString string) ([]*vex.VEX, error) {
 		return nil, fmt.Errorf("getting package probe for purl type %s: %w", p.Type, err)
 	}
 
-	docs, err := agent.impl.FindDocumentsFromPurl(agent.Options, pkgProbe, p)
+	subjectProbe, ok := pkgProbe.(SubjectProbe)
+	if !ok {
+		// The probe cannot resolve the package to a digest, there is nothing
+		// to query the added repositories with.
+		docs, err := agent.impl.FindDocumentsFromPurl(agent.Options, pkgProbe, p)
+		if err != nil {
+			return nil, fmt.Errorf("fetching documents: %w", err)
+		}
+		return docs, nil
+	}
+
+	subject, err := agent.impl.ResolvePurl(agent.Options, subjectProbe, p)
 	if err != nil {
 		return nil, fmt.Errorf("fetching documents: %w", err)
 	}
 
-	return docs, nil
+	docs, err := agent.impl.FindDocumentsFromSubject(agent.Options, subjectProbe, subject)
+	if err != nil {
+		return nil, fmt.Errorf("fetching documents: %w", err)
+	}
+
+	repoDocs, err := agent.impl.FindDocumentsInRepositories(agent.Options, agent.repositories, subject)
+	if err != nil {
+		return nil, fmt.Errorf("fetching documents: %w", err)
+	}
+
+	return attestations.Deduplicate(append(docs, repoDocs...)), nil
+}
+
+// ProbeSubject retrieves the OpenVEX documents attested about a subject from
+// the repositories added to the agent. The subject is looked up by its
+// digests.
+func (agent *Agent) ProbeSubject(subject attestation.Subject) ([]*vex.VEX, error) {
+	if subject == nil || len(subject.GetDigest()) == 0 {
+		return nil, errors.New("subject has no digests")
+	}
+
+	docs, err := agent.impl.FindDocumentsInRepositories(agent.Options, agent.repositories, subject)
+	if err != nil {
+		return nil, fmt.Errorf("fetching documents: %w", err)
+	}
+	return attestations.Deduplicate(docs), nil
+}
+
+// ProbeDigest retrieves the OpenVEX documents attested about an artifact from
+// the repositories added to the agent. The artifact is identified by a digest,
+// for example "sha256" and its hex encoded value.
+func (agent *Agent) ProbeDigest(algorithm, value string) ([]*vex.VEX, error) {
+	if algorithm == "" || value == "" {
+		return nil, errors.New("digest algorithm and value are required")
+	}
+	return agent.ProbeSubject(&intoto.ResourceDescriptor{
+		Digest: map[string]string{algorithm: value},
+	})
 }
 
 // TODO(puerco): ProbeSBOM
-// TODO(puerco): ProbeHash
