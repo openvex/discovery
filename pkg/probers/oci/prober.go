@@ -261,24 +261,11 @@ func matchPlatform(base *v1.Platform, list platformList) platformList {
 // attestations attached to an image: those attached through the OCI referrers
 // API (the cosign v3 layout) and those in the cosign tag layout (the `.att`
 // tag next to the image).
+//
+// Both read the attestations from the image repository unless another one is
+// set in the options or in COSIGN_REPOSITORY, as cosign does.
 func attestationRepositories(opts options.Options, image name.Digest) ([]cattestation.Repository, error) {
-	regOpts := []regclient.Opt{regclient.WithDockerCreds(), regclient.WithDockerCerts()}
-	// Talk to local and private network registries over plain HTTP, as
-	// go-containerregistry and the docker tooling do.
-	if registry := image.Context().Registry; registry.Scheme() == "http" {
-		regOpts = append(regOpts, regclient.WithConfigHost(config.Host{
-			Name: registry.RegistryStr(),
-			TLS:  config.TLSDisabled,
-		}))
-	}
-	referrers, err := oci.New(oci.WithReference(image.String()), oci.WithRegClientOpts(regOpts...))
-	if err != nil {
-		return nil, fmt.Errorf("creating referrers repository: %w", err)
-	}
-
-	// The legacy layout supports reading the attestations from a different
-	// repository, as cosign does with COSIGN_REPOSITORY.
-	legacyRef := image
+	target := image
 	override := proberOptions(opts).RepositoryOverride
 	if override == "" {
 		override = os.Getenv(repositoryEnvVar)
@@ -288,10 +275,25 @@ func attestationRepositories(opts options.Options, image name.Digest) ([]cattest
 		if err != nil {
 			return nil, fmt.Errorf("parsing override repository: %w", err)
 		}
-		legacyRef = repo.Digest(image.DigestStr())
+		target = repo.Digest(image.DigestStr())
 	}
+
+	regOpts := []regclient.Opt{regclient.WithDockerCreds(), regclient.WithDockerCerts()}
+	// Talk to local and private network registries over plain HTTP, as
+	// go-containerregistry and the docker tooling do.
+	if registry := target.Context().Registry; registry.Scheme() == "http" {
+		regOpts = append(regOpts, regclient.WithConfigHost(config.Host{
+			Name: registry.RegistryStr(),
+			TLS:  config.TLSDisabled,
+		}))
+	}
+	referrers, err := oci.New(oci.WithReference(target.String()), oci.WithRegClientOpts(regOpts...))
+	if err != nil {
+		return nil, fmt.Errorf("creating referrers repository: %w", err)
+	}
+
 	legacy, err := coci.New(
-		coci.WithReference(legacyRef.String()),
+		coci.WithReference(target.String()),
 		coci.WithReadSignatures(false),
 		coci.WithReadSBOMs(false),
 	)
