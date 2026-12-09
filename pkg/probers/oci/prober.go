@@ -6,24 +6,41 @@ package oci
 //go:generate go run github.com/maxbrunsfeld/counterfeiter/v6 -generate
 
 import (
-	"encoding/base64"
-	"encoding/json"
+	"bytes"
+	"context"
+	"errors"
 	"fmt"
+	"os"
+	"slices"
 	"strings"
 
+	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
+	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/openvex/go-vex/pkg/attestation"
 	"github.com/openvex/go-vex/pkg/vex"
 	purl "github.com/package-url/packageurl-go"
-	"github.com/sigstore/cosign/v3/pkg/cosign"
-	"github.com/sigstore/cosign/v3/pkg/oci"
-	ociremote "github.com/sigstore/cosign/v3/pkg/oci/remote"
-	"github.com/sigstore/cosign/v3/pkg/types"
+	cattestation "github.com/policylabs/attestation"
+	"github.com/policylabs/collector"
+	"github.com/policylabs/collector/repository/coci"
+	"github.com/policylabs/collector/repository/oci"
+	"github.com/regclient/regclient"
+	"github.com/regclient/regclient/config"
 
 	"github.com/openvex/discovery/pkg/discovery/options"
 	doci "github.com/openvex/discovery/pkg/oci"
 )
+
+// repositoryEnvVar is the environment variable cosign reads to look for
+// attestations in a repository other than the image's.
+const repositoryEnvVar = "COSIGN_REPOSITORY"
+
+// openvexPredicateTypes are the predicate types of OpenVEX attestations.
+var openvexPredicateTypes = []cattestation.PredicateType{
+	cattestation.PredicateType(attestation.PredicateType),
+	cattestation.PredicateType(vex.TypeURI),
+}
 
 type Prober struct {
 	Options options.Options
@@ -43,16 +60,14 @@ func New() *Prober {
 type ociImplementation interface {
 	VerifyOptions(*options.Options) error
 	PurlToReference(options.Options, *purl.PackageURL) (name.Reference, error)
-	ResolveImageReference(options.Options, name.Reference) (oci.SignedEntity, error)
-	DownloadDocuments(options.Options, oci.SignedEntity) ([]*vex.VEX, error)
+	ResolveImageReference(options.Options, name.Reference) (name.Digest, error)
+	DownloadDocuments(options.Options, name.Digest) ([]*vex.VEX, error)
 }
 
 type defaultImplementation struct{}
 
 type localOptions struct {
 	Platform           string
-	TagPrefix          string // Attestation "image" prefix
-	Repository         string
 	RepositoryOverride string // COSIGN_REPOSITORY or other repo that overrides the purl repo
 }
 
@@ -67,6 +82,24 @@ func (pl *platformList) String() string {
 		r = append(r, p.platform.String())
 	}
 	return strings.Join(r, ", ")
+}
+
+// contextFromOptions returns the context in the options set or a new
+// background context if none is defined.
+func contextFromOptions(opts options.Options) context.Context {
+	if opts.Context != nil {
+		return opts.Context
+	}
+	return context.Background()
+}
+
+// proberOptions returns the OCI prober options from the options set or the
+// defaults if none are defined.
+func proberOptions(opts options.Options) localOptions {
+	if lo, ok := opts.ProberOptions[purl.TypeOCI].(localOptions); ok {
+		return lo
+	}
+	return localOptions{}
 }
 
 // FindDocumentsFromPurl implements the logic to search for OpenVEX documents
@@ -117,12 +150,7 @@ func (di *defaultImplementation) PurlToReference(opts options.Options, p *purl.P
 
 // getIndexPlatforms returns the platforms of the single arch images fronted by
 // an image index.
-func getIndexPlatforms(idx oci.SignedImageIndex) (platformList, error) {
-	im, err := idx.IndexManifest()
-	if err != nil {
-		return nil, fmt.Errorf("fetching index manifest: %w", err)
-	}
-
+func getIndexPlatforms(im *v1.IndexManifest) platformList {
 	platforms := platformList{}
 	for i := range im.Manifests {
 		if im.Manifests[i].Platform == nil {
@@ -133,60 +161,33 @@ func getIndexPlatforms(idx oci.SignedImageIndex) (platformList, error) {
 			platform *v1.Platform
 		}{im.Manifests[i].Digest, im.Manifests[i].Platform})
 	}
-	return platforms, nil
+	return platforms
 }
 
-// ResolveImageReference takes an image ref returns the signed entity it is
-// pointing to. This process involves checking if the image is an index, a
-// single or multi arch image, if we have an arch in the options, etc, etc.
-func (di *defaultImplementation) ResolveImageReference(opts options.Options, ref name.Reference) (oci.SignedEntity, error) {
+// ResolveImageReference takes an image reference and returns the digest
+// reference of the image whose attestations will be read. This process
+// involves checking if the image is an index, a single or multi arch image,
+// if we have a platform in the options, etc, etc.
+func (di *defaultImplementation) ResolveImageReference(opts options.Options, ref name.Reference) (name.Digest, error) {
 	if ref == nil {
-		return nil, fmt.Errorf("got nil value when trying to resolve OCI image reference")
+		return name.Digest{}, errors.New("got nil value when trying to resolve OCI image reference")
 	}
 
-	ociremoteOpts := []ociremote.Option{}
+	lo := proberOptions(opts)
 
-	// TODO(puerco): Support relevant registry options
-	// o := options.RegistryOptions{}
-	// ociremoteOpts := []ociremote.Option{ociremote.WithRemoteOptions(o.GetRegistryClientOpts(ctx)...)}
-
-	// Support tag prefix
-	lo, ok := opts.ProberOptions[purl.TypeOCI].(localOptions)
-	if !ok {
-		return nil, fmt.Errorf("unable to cast local options from options set")
-	}
-	if lo.TagPrefix != "" {
-		ociremoteOpts = append(ociremoteOpts, ociremote.WithPrefix(lo.TagPrefix))
-	}
-
-	// Registry override. From options or env
-	var targetRepoOverride name.Repository
-	var err error
-	if lo.RepositoryOverride != "" {
-		targetRepoOverride, err = name.NewRepository(lo.RepositoryOverride)
-		if err != nil {
-			return nil, fmt.Errorf("parsing override repository option")
-		}
-	} else {
-		targetRepoOverride, err = ociremote.GetEnvTargetRepository()
-		if err != nil {
-			return nil, fmt.Errorf("fetching repository from environment")
-		}
-	}
-	if (targetRepoOverride != name.Repository{}) {
-		ociremoteOpts = append(ociremoteOpts, ociremote.WithTargetRepository(targetRepoOverride))
-	}
-
-	se, err := ociremote.SignedEntity(ref, ociremoteOpts...)
+	desc, err := remote.Get(
+		ref, remote.WithContext(contextFromOptions(opts)), remote.WithAuthFromKeychain(authn.DefaultKeychain),
+	)
 	if err != nil {
-		return nil, err
+		return name.Digest{}, fmt.Errorf("fetching image descriptor: %w", err)
 	}
 
-	idx, isIndex := se.(oci.SignedImageIndex)
+	digest := desc.Digest
+	isIndex := desc.MediaType.IsIndex()
 
 	// We only allow --platform on multiarch indexes
 	if lo.Platform != "" && !isIndex {
-		return nil, fmt.Errorf("specified reference is not a multiarch image")
+		return name.Digest{}, errors.New("specified reference is not a multiarch image")
 	}
 
 	// If a platform was specified, then we return the corresponding
@@ -197,35 +198,28 @@ func (di *defaultImplementation) ResolveImageReference(opts options.Options, ref
 		)
 		targetPlatform, err := v1.ParsePlatform(lo.Platform)
 		if err != nil {
-			return nil, fmt.Errorf("parsing platform: %w", err)
-		}
-		platforms, err := getIndexPlatforms(idx)
-		if err != nil {
-			return nil, fmt.Errorf("getting available platforms: %w", err)
+			return name.Digest{}, fmt.Errorf("parsing platform: %w", err)
 		}
 
-		platforms = matchPlatform(targetPlatform, platforms)
+		im, err := v1.ParseIndexManifest(bytes.NewReader(desc.Manifest))
+		if err != nil {
+			return name.Digest{}, fmt.Errorf("parsing index manifest: %w", err)
+		}
+
+		platforms := matchPlatform(targetPlatform, getIndexPlatforms(im))
 		if len(platforms) == 0 {
-			return nil, fmt.Errorf("unable to find an attestation for %s", targetPlatform.String())
+			return name.Digest{}, fmt.Errorf("unable to find an attestation for %s", targetPlatform.String())
 		}
 		if len(platforms) > 1 {
-			return nil, fmt.Errorf(
+			return name.Digest{}, fmt.Errorf(
 				"platform spec matches more than one image architecture: %s",
 				platforms.String(),
 			)
 		}
-
-		nse, err := idx.SignedImage(platforms[0].hash)
-		if err != nil {
-			return nil, fmt.Errorf("searching for %s image: %w", platforms[0].hash.String(), err)
-		}
-		if nse == nil {
-			return nil, fmt.Errorf("unable to find image %s", platforms[0].hash.String())
-		}
-		se = nse
+		digest = platforms[0].hash
 	}
 
-	return se, nil
+	return ref.Context().Digest(digest.String()), nil
 }
 
 // matchPlatform filters a list of platforms returning only those matching
@@ -263,60 +257,124 @@ func matchPlatform(base *v1.Platform, list platformList) platformList {
 	return ret
 }
 
-// DownloadDocuments retrieves attested or attached document from the registry
-func (di *defaultImplementation) DownloadDocuments(opts options.Options, se oci.SignedEntity) ([]*vex.VEX, error) {
-	docs := []*vex.VEX{}
-
-	attestations, err := cosign.FetchAttestations(se, vex.Context)
+// attestationRepositories returns the collector repositories that read the
+// attestations attached to an image: those attached through the OCI referrers
+// API (the cosign v3 layout) and those in the cosign tag layout (the `.att`
+// tag next to the image).
+func attestationRepositories(opts options.Options, image name.Digest) ([]cattestation.Repository, error) {
+	regOpts := []regclient.Opt{regclient.WithDockerCreds(), regclient.WithDockerCerts()}
+	// Talk to local and private network registries over plain HTTP, as
+	// go-containerregistry and the docker tooling do.
+	if registry := image.Context().Registry; registry.Scheme() == "http" {
+		regOpts = append(regOpts, regclient.WithConfigHost(config.Host{
+			Name: registry.RegistryStr(),
+			TLS:  config.TLSDisabled,
+		}))
+	}
+	referrers, err := oci.New(oci.WithReference(image.String()), oci.WithRegClientOpts(regOpts...))
 	if err != nil {
-		// If the image has no attestations attached, cosign returns  an
-		// error. Trap it here and handle properly
-		if err.Error() == "found no attestations" || strings.Contains(err.Error(), "no attestations with predicate type") {
-			opts.Logger.DebugContext(opts.Context, "image has no attestations attached")
-			return docs, nil
-		}
+		return nil, fmt.Errorf("creating referrers repository: %w", err)
+	}
 
+	// The legacy layout supports reading the attestations from a different
+	// repository, as cosign does with COSIGN_REPOSITORY.
+	legacyRef := image
+	override := proberOptions(opts).RepositoryOverride
+	if override == "" {
+		override = os.Getenv(repositoryEnvVar)
+	}
+	if override != "" {
+		repo, err := name.NewRepository(override)
+		if err != nil {
+			return nil, fmt.Errorf("parsing override repository: %w", err)
+		}
+		legacyRef = repo.Digest(image.DigestStr())
+	}
+	legacy, err := coci.New(
+		coci.WithReference(legacyRef.String()),
+		coci.WithReadSignatures(false),
+		coci.WithReadSBOMs(false),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("creating legacy attestation repository: %w", err)
+	}
+
+	return []cattestation.Repository{referrers, legacy}, nil
+}
+
+// DownloadDocuments retrieves the OpenVEX documents attested to an image
+// from the registry
+func (di *defaultImplementation) DownloadDocuments(opts options.Options, image name.Digest) ([]*vex.VEX, error) {
+	repos, err := attestationRepositories(opts, image)
+	if err != nil {
+		return nil, err
+	}
+
+	initFuncs := make([]collector.InitFunction, 0, len(repos))
+	for _, repo := range repos {
+		initFuncs = append(initFuncs, collector.WithRepository(repo))
+	}
+	agent, err := collector.New(initFuncs...)
+	if err != nil {
+		return nil, fmt.Errorf("creating collector agent: %w", err)
+	}
+
+	envs, err := agent.FetchAttestationsByPredicateType(contextFromOptions(opts), openvexPredicateTypes)
+	if err != nil {
 		return nil, fmt.Errorf("fetching attestations: %w", err)
 	}
 
 	opts.Logger.DebugContext(
-		opts.Context, fmt.Sprintf("image has %d OpenVEX attestations", len(attestations)),
+		opts.Context, fmt.Sprintf("image has %d OpenVEX attestations", len(envs)),
 	)
-	for i, att := range attestations {
-		if att.PayloadType != types.IntotoPayloadType {
-			continue
-		}
 
-		pload, err := base64.StdEncoding.DecodeString(att.PayLoad)
+	docs := []*vex.VEX{}
+	for i, env := range envs {
+		doc, err := vexFromEnvelope(env)
 		if err != nil {
 			opts.Logger.WarnContext(
-				opts.Context, fmt.Sprintf("error decoding openvex attestation %d from base64, ignoring", i),
+				opts.Context, fmt.Sprintf("error parsing openvex attestation #%d, ignoring: %v", i, err),
 			)
 			continue
 		}
-
-		statement := attestation.Attestation{}
-
-		// If the attestation could not be parsed, then we ignore it and
-		// issue a warning
-		if err := json.Unmarshal(pload, &statement); err != nil {
-			opts.Logger.WarnContext(
-				opts.Context, fmt.Sprintf("error parsing openvex attestation #%d, ignoring", i),
-			)
-			continue
+		if doc != nil {
+			docs = append(docs, doc)
 		}
-
-		if statement.Predicate == nil {
-			opts.Logger.WarnContext(
-				opts.Context, fmt.Sprintf("openvex attestation #%d has no predicate, ignoring", i),
-			)
-			continue
-		}
-
-		docs = append(docs, &statement.Predicate.VEX)
 	}
 
 	return docs, nil
+}
+
+// vexFromEnvelope returns the OpenVEX document in an attestation envelope or
+// nil if the envelope does not contain an OpenVEX predicate.
+func vexFromEnvelope(env cattestation.Envelope) (*vex.VEX, error) {
+	statement := env.GetStatement()
+	if statement == nil {
+		return nil, nil
+	}
+
+	predicate := statement.GetPredicate()
+	if predicate == nil || !slices.Contains(openvexPredicateTypes, predicate.GetType()) {
+		return nil, nil
+	}
+
+	switch doc := predicate.GetParsed().(type) {
+	case *vex.VEX:
+		return doc, nil
+	case vex.VEX:
+		return &doc, nil
+	}
+
+	// The predicate was not parsed, read it from its data
+	data := predicate.GetData()
+	if len(data) == 0 {
+		return nil, errors.New("openvex predicate has no data")
+	}
+	doc, err := vex.Parse(data)
+	if err != nil {
+		return nil, fmt.Errorf("parsing openvex predicate: %w", err)
+	}
+	return doc, nil
 }
 
 // VerifyOptions checks the options and returns an error if there is something wrong
