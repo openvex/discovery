@@ -8,12 +8,19 @@ import (
 	"testing"
 
 	"github.com/google/go-containerregistry/pkg/name"
+	intoto "github.com/in-toto/attestation/go/v1"
 	"github.com/openvex/go-vex/pkg/vex"
 	purl "github.com/package-url/packageurl-go"
+	cattestation "github.com/policylabs/attestation"
 	"github.com/stretchr/testify/require"
 
 	"github.com/openvex/discovery/pkg/discovery/options"
 	"github.com/openvex/discovery/pkg/probers/oci/ocifakes"
+)
+
+const (
+	sha256Algo = "sha256"
+	wolfiRepo  = "localhost:5000/wolfi-base"
 )
 
 func TestDownloadDocuments(t *testing.T) {
@@ -94,14 +101,14 @@ func TestDownloadDocuments(t *testing.T) {
 		{
 			// notsigned is the same image as wolfi-base
 			name:      "repository override option",
-			options:   withLocalOptions(localOptions{RepositoryOverride: "localhost:5000/wolfi-base"}),
+			options:   withLocalOptions(localOptions{RepositoryOverride: wolfiRepo}),
 			reference: notsignedRef,
 			docIDs:    []string{wolfiDocID},
 		},
 		{
 			name:       "repository override from environment",
 			options:    options.Default,
-			repository: "localhost:5000/wolfi-base",
+			repository: wolfiRepo,
 			reference:  notsignedRef,
 			docIDs:     []string{wolfiDocID},
 		},
@@ -206,6 +213,99 @@ func TestFindDocumentsFromPurl(t *testing.T) {
 			}
 			require.NoError(t, err)
 			require.NotNil(t, docs)
+		})
+	}
+}
+
+func TestResolvePurl(t *testing.T) {
+	const wolfiDigest = "4d31ef1460be2813657ce7ab3cfd0df2a7366a9b72732d4978b2794cbeb8cd32"
+	for _, tc := range []struct {
+		name    string
+		purl    string
+		subject string
+		digest  string
+		docs    int
+		mustErr bool
+	}{
+		{
+			name:    "by tag",
+			purl:    "pkg:oci/wolfi-base?repository_url=localhost:5000%2Fwolfi-base&tag=latest",
+			subject: wolfiRepo,
+			digest:  wolfiDigest,
+			docs:    1,
+		},
+		{
+			name:    "by digest",
+			purl:    "pkg:oci/wolfi-base@sha256%3A" + wolfiDigest + "?repository_url=localhost:5000%2Fwolfi-base",
+			subject: wolfiRepo,
+			digest:  wolfiDigest,
+			docs:    1,
+		},
+		{
+			name:    "index",
+			purl:    "pkg:oci/alpine-cves?repository_url=localhost:5000%2Falpine-cves&tag=latest",
+			subject: "localhost:5000/alpine-cves",
+			digest:  "eece025e432126ce23f223450a0326fbebde39cdf496a85d8c016293fc851978",
+			docs:    1,
+		},
+		{
+			name:    "no attestations",
+			purl:    "pkg:oci/notsigned?repository_url=localhost:5000%2Fnotsigned&tag=latest",
+			subject: "localhost:5000/notsigned",
+			digest:  wolfiDigest,
+		},
+		{
+			name:    "image not found",
+			purl:    "pkg:oci/doesnotexist?repository_url=localhost:5000%2Fdoesnotexist&tag=latest",
+			mustErr: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, err := purl.FromString(tc.purl)
+			require.NoError(t, err)
+
+			prober := New()
+			subject, err := prober.ResolvePurl(options.Default, p)
+			if tc.mustErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.subject, subject.GetName())
+			require.Equal(t, map[string]string{sha256Algo: tc.digest}, subject.GetDigest())
+
+			// The documents found from the subject are those found from the purl
+			docs, err := prober.FindDocumentsFromSubject(options.Default, subject)
+			require.NoError(t, err)
+			require.Len(t, docs, tc.docs)
+
+			purlDocs, err := prober.FindDocumentsFromPurl(options.Default, p)
+			require.NoError(t, err)
+			require.Equal(t, docs, purlDocs)
+		})
+	}
+}
+
+func TestFindDocumentsFromSubject(t *testing.T) {
+	prober := New()
+	for _, tc := range []struct {
+		name    string
+		subject *intoto.ResourceDescriptor
+	}{
+		{name: "nil subject"},
+		{name: "no repository", subject: &intoto.ResourceDescriptor{Digest: map[string]string{sha256Algo: "00"}}},
+		{name: "no digest", subject: &intoto.ResourceDescriptor{Name: wolfiRepo}},
+		{name: "invalid digest", subject: &intoto.ResourceDescriptor{
+			Name: wolfiRepo, Digest: map[string]string{sha256Algo: "00"},
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var subject cattestation.Subject
+			if tc.subject != nil {
+				subject = tc.subject
+			}
+			_, err := prober.FindDocumentsFromSubject(options.Default, subject)
+			require.Error(t, err)
 		})
 	}
 }
