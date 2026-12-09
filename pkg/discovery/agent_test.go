@@ -82,10 +82,20 @@ const (
 	sha256Algo = "sha256"
 
 	doc1ID = "doc1"
+	doc2ID = "doc2"
 
 	// Digest of the wolfi-base e2e fixture image
 	wolfiDigest = "4d31ef1460be2813657ce7ab3cfd0df2a7366a9b72732d4978b2794cbeb8cd32"
 	wolfiPurl   = "pkg:oci/wolfi-base@sha256%3A" + wolfiDigest + "?repository_url=localhost:5000%2Fwolfi-base"
+
+	// Document attested to the wolfi-base image in the registry
+	wolfiRegistryDocID = "https://openvex.dev/docs/public/vex-c1ae96df340840e7b55ea5767f45bb831b705d9db7df623f4a9f557fc50d7636"
+
+	// Documents in the attestations in testdata/repo
+	wolfiRepoDocID = "https://openvex.dev/docs/example/vex-discovery-test-1"
+	otherRepoDocID = "https://openvex.dev/docs/example/vex-discovery-test-2"
+
+	testRepository = "fs:testdata/repo"
 )
 
 func documentIDs(docs []*vex.VEX) []string {
@@ -114,6 +124,7 @@ func TestProbePurlSubject(t *testing.T) {
 	syntErr := fmt.Errorf("synthetic error")
 	subject := &intoto.ResourceDescriptor{Digest: map[string]string{sha256Algo: wolfiDigest}}
 	doc1 := &vex.VEX{Metadata: vex.Metadata{ID: doc1ID}}
+	doc2 := &vex.VEX{Metadata: vex.Metadata{ID: doc2ID}}
 
 	newFake := func() *discoveryfakes.FakeAgentImplementation {
 		impl := &discoveryfakes.FakeAgentImplementation{}
@@ -121,6 +132,7 @@ func TestProbePurlSubject(t *testing.T) {
 		impl.GetPackageProbeReturns(&fakeSubjectProbe{}, nil)
 		impl.ResolvePurlReturns(subject, nil)
 		impl.FindDocumentsFromSubjectReturns([]*vex.VEX{doc1}, nil)
+		impl.FindDocumentsInRepositoriesReturns([]*vex.VEX{doc2}, nil)
 		return impl
 	}
 
@@ -131,9 +143,16 @@ func TestProbePurlSubject(t *testing.T) {
 		mustErr bool
 	}{
 		{
-			name:    "documents from the probe",
+			name:    "documents from the probe and the repositories",
 			prepare: func(*discoveryfakes.FakeAgentImplementation) {},
-			docIDs:  []string{doc1ID},
+			docIDs:  []string{doc1ID, doc2ID},
+		},
+		{
+			name: "repeated documents",
+			prepare: func(impl *discoveryfakes.FakeAgentImplementation) {
+				impl.FindDocumentsInRepositoriesReturns([]*vex.VEX{{Metadata: vex.Metadata{ID: doc1ID}}, doc2}, nil)
+			},
+			docIDs: []string{doc1ID, doc2ID},
 		},
 		{
 			name: "ResolvePurl fails",
@@ -146,6 +165,13 @@ func TestProbePurlSubject(t *testing.T) {
 			name: "FindDocumentsFromSubject fails",
 			prepare: func(impl *discoveryfakes.FakeAgentImplementation) {
 				impl.FindDocumentsFromSubjectReturns(nil, syntErr)
+			},
+			mustErr: true,
+		},
+		{
+			name: "FindDocumentsInRepositories fails",
+			prepare: func(impl *discoveryfakes.FakeAgentImplementation) {
+				impl.FindDocumentsInRepositoriesReturns(nil, syntErr)
 			},
 			mustErr: true,
 		},
@@ -165,12 +191,164 @@ func TestProbePurlSubject(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, tc.docIDs, documentIDs(docs))
 
-			// The package url is resolved only once and the subject is used
-			// to query the probe.
+			// The package url is resolved only once and the same subject is
+			// used to query the probe and the repositories.
 			require.Equal(t, 1, impl.ResolvePurlCallCount())
 			require.Zero(t, impl.FindDocumentsFromPurlCallCount())
 			_, _, probeSubject := impl.FindDocumentsFromSubjectArgsForCall(0)
 			require.Same(t, subject, probeSubject)
+			_, _, reposSubject := impl.FindDocumentsInRepositoriesArgsForCall(0)
+			require.Same(t, subject, reposSubject)
+		})
+	}
+}
+
+func TestAddRepositoryFromString(t *testing.T) {
+	t.Parallel()
+	agent := discovery.NewAgent()
+	require.NoError(t, agent.AddRepositoryFromString(testRepository))
+	require.Error(t, agent.AddRepositoryFromString("nosuchdriver:somewhere"))
+}
+
+func TestProbeDigest(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name         string
+		repositories []string
+		algorithm    string
+		value        string
+		docIDs       []string
+		mustErr      bool
+	}{
+		{
+			name:         "digest with openvex",
+			repositories: []string{testRepository},
+			algorithm:    sha256Algo,
+			value:        wolfiDigest,
+			docIDs:       []string{wolfiRepoDocID},
+		},
+		{
+			name:         "another digest with openvex",
+			repositories: []string{testRepository},
+			algorithm:    sha256Algo,
+			value:        "1111111111111111111111111111111111111111111111111111111111111111",
+			docIDs:       []string{otherRepoDocID},
+		},
+		{
+			name:         "same repository added twice",
+			repositories: []string{testRepository, testRepository},
+			algorithm:    sha256Algo,
+			value:        wolfiDigest,
+			docIDs:       []string{wolfiRepoDocID},
+		},
+		{
+			name:         "digest without attestations",
+			repositories: []string{testRepository},
+			algorithm:    sha256Algo,
+			value:        "2222222222222222222222222222222222222222222222222222222222222222",
+		},
+		{
+			name:      "no repositories",
+			algorithm: sha256Algo,
+			value:     wolfiDigest,
+		},
+		{
+			name:         "no algorithm",
+			repositories: []string{testRepository},
+			value:        wolfiDigest,
+			mustErr:      true,
+		},
+		{
+			name:         "no value",
+			repositories: []string{testRepository},
+			algorithm:    sha256Algo,
+			mustErr:      true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			agent := discovery.NewAgent()
+			for _, init := range tc.repositories {
+				require.NoError(t, agent.AddRepositoryFromString(init))
+			}
+
+			docs, err := agent.ProbeDigest(tc.algorithm, tc.value)
+			if tc.mustErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			require.ElementsMatch(t, tc.docIDs, documentIDs(docs))
+		})
+	}
+}
+
+func TestProbeSubject(t *testing.T) {
+	t.Parallel()
+	agent := discovery.NewAgent()
+	require.NoError(t, agent.AddRepositoryFromString(testRepository))
+
+	docs, err := agent.ProbeSubject(&intoto.ResourceDescriptor{
+		Name:   "wolfi-base",
+		Digest: map[string]string{sha256Algo: wolfiDigest},
+	})
+	require.NoError(t, err)
+	require.Equal(t, []string{wolfiRepoDocID}, documentIDs(docs))
+
+	_, err = agent.ProbeSubject(nil)
+	require.Error(t, err)
+	_, err = agent.ProbeSubject(&intoto.ResourceDescriptor{Name: "wolfi-base"})
+	require.Error(t, err)
+}
+
+// TestProbePurlRepositories probes the wolfi-base image in the e2e registry
+// with and without repositories added to the agent.
+func TestProbePurlRepositories(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		repositories []string
+		purl         string
+		docIDs       []string
+	}{
+		{
+			name:   "no repositories",
+			purl:   wolfiPurl,
+			docIDs: []string{wolfiRegistryDocID},
+		},
+		{
+			name:         "registry and repository",
+			repositories: []string{testRepository},
+			purl:         wolfiPurl,
+			docIDs:       []string{wolfiRegistryDocID, wolfiRepoDocID},
+		},
+		{
+			name:         "by tag",
+			repositories: []string{testRepository},
+			purl:         "pkg:oci/wolfi-base?repository_url=localhost:5000%2Fwolfi-base&tag=latest",
+			docIDs:       []string{wolfiRegistryDocID, wolfiRepoDocID},
+		},
+		{
+			// notsigned is the same image as wolfi-base, without attestations
+			name:         "repository only",
+			repositories: []string{testRepository},
+			purl:         "pkg:oci/notsigned?repository_url=localhost:5000%2Fnotsigned&tag=latest",
+			docIDs:       []string{wolfiRepoDocID},
+		},
+		{
+			name:         "image without documents in the repository",
+			repositories: []string{testRepository},
+			purl:         "pkg:oci/scanner-test?repository_url=localhost:5000%2Fscanner-test&tag=unfixed-vulnerabilities-wolfi",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			agent := discovery.NewAgent()
+			for _, init := range tc.repositories {
+				require.NoError(t, agent.AddRepositoryFromString(init))
+			}
+
+			docs, err := agent.ProbePurl(tc.purl)
+			require.NoError(t, err)
+			require.ElementsMatch(t, tc.docIDs, documentIDs(docs))
 		})
 	}
 }

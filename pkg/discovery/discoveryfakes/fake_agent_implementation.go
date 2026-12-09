@@ -34,6 +34,17 @@ type FakeAgentImplementation struct {
 		result1 []*vex.VEX
 		result2 error
 	}
+	FindDocumentsInRepositoriesStub        func(options.Options, []attestation.Repository, attestation.Subject) ([]*vex.VEX, error)
+	findDocumentsInRepositoriesMutex       sync.RWMutex
+	findDocumentsInRepositoriesArgsForCall []FakeAgentImplementationFindDocumentsInRepositoriesArgs
+	findDocumentsInRepositoriesReturns     struct {
+		result1 []*vex.VEX
+		result2 error
+	}
+	findDocumentsInRepositoriesReturnsOnCall map[int]struct {
+		result1 []*vex.VEX
+		result2 error
+	}
 	GetPackageProbeStub        func(options.Options, *packageurl.PackageURL) (discovery.VexProbe, error)
 	getPackageProbeMutex       sync.RWMutex
 	getPackageProbeArgsForCall []FakeAgentImplementationGetPackageProbeArgs
@@ -54,6 +65,17 @@ type FakeAgentImplementation struct {
 	}
 	parsePurlReturnsOnCall map[int]struct {
 		result1 *packageurl.PackageURL
+		result2 error
+	}
+	RepositoryFromStringStub        func(string) (attestation.Repository, error)
+	repositoryFromStringMutex       sync.RWMutex
+	repositoryFromStringArgsForCall []FakeAgentImplementationRepositoryFromStringArgs
+	repositoryFromStringReturns     struct {
+		result1 attestation.Repository
+		result2 error
+	}
+	repositoryFromStringReturnsOnCall map[int]struct {
+		result1 attestation.Repository
 		result2 error
 	}
 	ResolvePurlStub        func(options.Options, discovery.SubjectProbe, *packageurl.PackageURL) (attestation.Subject, error)
@@ -86,6 +108,13 @@ type FakeAgentImplementationFindDocumentsFromSubjectArgs struct {
 	Arg3 attestation.Subject
 }
 
+// FakeAgentImplementationFindDocumentsInRepositoriesArgs holds the arguments of one call to FindDocumentsInRepositories.
+type FakeAgentImplementationFindDocumentsInRepositoriesArgs struct {
+	Arg1 options.Options
+	Arg2 []attestation.Repository
+	Arg3 attestation.Subject
+}
+
 // FakeAgentImplementationGetPackageProbeArgs holds the arguments of one call to GetPackageProbe.
 type FakeAgentImplementationGetPackageProbeArgs struct {
 	Arg1 options.Options
@@ -94,6 +123,11 @@ type FakeAgentImplementationGetPackageProbeArgs struct {
 
 // FakeAgentImplementationParsePurlArgs holds the arguments of one call to ParsePurl.
 type FakeAgentImplementationParsePurlArgs struct {
+	Arg1 string
+}
+
+// FakeAgentImplementationRepositoryFromStringArgs holds the arguments of one call to RepositoryFromString.
+type FakeAgentImplementationRepositoryFromStringArgs struct {
 	Arg1 string
 }
 
@@ -244,6 +278,81 @@ func (fake *FakeAgentImplementation) FindDocumentsFromSubjectReturnsOnCall(i int
 	}{result1, result2}
 }
 
+func (fake *FakeAgentImplementation) FindDocumentsInRepositories(arg1 options.Options, arg2 []attestation.Repository, arg3 attestation.Subject) ([]*vex.VEX, error) {
+	var arg2Copy []attestation.Repository
+	if arg2 != nil {
+		arg2Copy = make([]attestation.Repository, len(arg2))
+		copy(arg2Copy, arg2)
+	}
+	fake.findDocumentsInRepositoriesMutex.Lock()
+	ret, specificReturn := fake.findDocumentsInRepositoriesReturnsOnCall[len(fake.findDocumentsInRepositoriesArgsForCall)]
+	fake.findDocumentsInRepositoriesArgsForCall = append(fake.findDocumentsInRepositoriesArgsForCall, FakeAgentImplementationFindDocumentsInRepositoriesArgs{arg1, arg2Copy, arg3})
+	stub := fake.FindDocumentsInRepositoriesStub
+	fakeReturns := fake.findDocumentsInRepositoriesReturns
+	fake.recordInvocation("FindDocumentsInRepositories", []interface{}{arg1, arg2Copy, arg3})
+	fake.findDocumentsInRepositoriesMutex.Unlock()
+	if stub != nil {
+		return stub(arg1, arg2, arg3)
+	}
+	if specificReturn {
+		return ret.result1, ret.result2
+	}
+	return fakeReturns.result1, fakeReturns.result2
+}
+
+func (fake *FakeAgentImplementation) FindDocumentsInRepositoriesCallCount() int {
+	fake.findDocumentsInRepositoriesMutex.RLock()
+	defer fake.findDocumentsInRepositoriesMutex.RUnlock()
+	return len(fake.findDocumentsInRepositoriesArgsForCall)
+}
+
+func (fake *FakeAgentImplementation) FindDocumentsInRepositoriesCalls(stub func(options.Options, []attestation.Repository, attestation.Subject) ([]*vex.VEX, error)) {
+	fake.findDocumentsInRepositoriesMutex.Lock()
+	defer fake.findDocumentsInRepositoriesMutex.Unlock()
+	fake.FindDocumentsInRepositoriesStub = stub
+}
+
+func (fake *FakeAgentImplementation) FindDocumentsInRepositoriesArgsForCall(i int) (options.Options, []attestation.Repository, attestation.Subject) {
+	fake.findDocumentsInRepositoriesMutex.RLock()
+	defer fake.findDocumentsInRepositoriesMutex.RUnlock()
+	argsForCall := fake.findDocumentsInRepositoriesArgsForCall[i]
+	return argsForCall.Arg1, argsForCall.Arg2, argsForCall.Arg3
+}
+
+func (fake *FakeAgentImplementation) FindDocumentsInRepositoriesArgs() []FakeAgentImplementationFindDocumentsInRepositoriesArgs {
+	fake.findDocumentsInRepositoriesMutex.RLock()
+	defer fake.findDocumentsInRepositoriesMutex.RUnlock()
+	args := make([]FakeAgentImplementationFindDocumentsInRepositoriesArgs, len(fake.findDocumentsInRepositoriesArgsForCall))
+	copy(args, fake.findDocumentsInRepositoriesArgsForCall)
+	return args
+}
+
+func (fake *FakeAgentImplementation) FindDocumentsInRepositoriesReturns(result1 []*vex.VEX, result2 error) {
+	fake.findDocumentsInRepositoriesMutex.Lock()
+	defer fake.findDocumentsInRepositoriesMutex.Unlock()
+	fake.FindDocumentsInRepositoriesStub = nil
+	fake.findDocumentsInRepositoriesReturns = struct {
+		result1 []*vex.VEX
+		result2 error
+	}{result1, result2}
+}
+
+func (fake *FakeAgentImplementation) FindDocumentsInRepositoriesReturnsOnCall(i int, result1 []*vex.VEX, result2 error) {
+	fake.findDocumentsInRepositoriesMutex.Lock()
+	defer fake.findDocumentsInRepositoriesMutex.Unlock()
+	fake.FindDocumentsInRepositoriesStub = nil
+	if fake.findDocumentsInRepositoriesReturnsOnCall == nil {
+		fake.findDocumentsInRepositoriesReturnsOnCall = make(map[int]struct {
+			result1 []*vex.VEX
+			result2 error
+		})
+	}
+	fake.findDocumentsInRepositoriesReturnsOnCall[i] = struct {
+		result1 []*vex.VEX
+		result2 error
+	}{result1, result2}
+}
+
 func (fake *FakeAgentImplementation) GetPackageProbe(arg1 options.Options, arg2 *packageurl.PackageURL) (discovery.VexProbe, error) {
 	fake.getPackageProbeMutex.Lock()
 	ret, specificReturn := fake.getPackageProbeReturnsOnCall[len(fake.getPackageProbeArgsForCall)]
@@ -380,6 +489,76 @@ func (fake *FakeAgentImplementation) ParsePurlReturnsOnCall(i int, result1 *pack
 	}
 	fake.parsePurlReturnsOnCall[i] = struct {
 		result1 *packageurl.PackageURL
+		result2 error
+	}{result1, result2}
+}
+
+func (fake *FakeAgentImplementation) RepositoryFromString(arg1 string) (attestation.Repository, error) {
+	fake.repositoryFromStringMutex.Lock()
+	ret, specificReturn := fake.repositoryFromStringReturnsOnCall[len(fake.repositoryFromStringArgsForCall)]
+	fake.repositoryFromStringArgsForCall = append(fake.repositoryFromStringArgsForCall, FakeAgentImplementationRepositoryFromStringArgs{arg1})
+	stub := fake.RepositoryFromStringStub
+	fakeReturns := fake.repositoryFromStringReturns
+	fake.recordInvocation("RepositoryFromString", []interface{}{arg1})
+	fake.repositoryFromStringMutex.Unlock()
+	if stub != nil {
+		return stub(arg1)
+	}
+	if specificReturn {
+		return ret.result1, ret.result2
+	}
+	return fakeReturns.result1, fakeReturns.result2
+}
+
+func (fake *FakeAgentImplementation) RepositoryFromStringCallCount() int {
+	fake.repositoryFromStringMutex.RLock()
+	defer fake.repositoryFromStringMutex.RUnlock()
+	return len(fake.repositoryFromStringArgsForCall)
+}
+
+func (fake *FakeAgentImplementation) RepositoryFromStringCalls(stub func(string) (attestation.Repository, error)) {
+	fake.repositoryFromStringMutex.Lock()
+	defer fake.repositoryFromStringMutex.Unlock()
+	fake.RepositoryFromStringStub = stub
+}
+
+func (fake *FakeAgentImplementation) RepositoryFromStringArgsForCall(i int) string {
+	fake.repositoryFromStringMutex.RLock()
+	defer fake.repositoryFromStringMutex.RUnlock()
+	argsForCall := fake.repositoryFromStringArgsForCall[i]
+	return argsForCall.Arg1
+}
+
+func (fake *FakeAgentImplementation) RepositoryFromStringArgs() []FakeAgentImplementationRepositoryFromStringArgs {
+	fake.repositoryFromStringMutex.RLock()
+	defer fake.repositoryFromStringMutex.RUnlock()
+	args := make([]FakeAgentImplementationRepositoryFromStringArgs, len(fake.repositoryFromStringArgsForCall))
+	copy(args, fake.repositoryFromStringArgsForCall)
+	return args
+}
+
+func (fake *FakeAgentImplementation) RepositoryFromStringReturns(result1 attestation.Repository, result2 error) {
+	fake.repositoryFromStringMutex.Lock()
+	defer fake.repositoryFromStringMutex.Unlock()
+	fake.RepositoryFromStringStub = nil
+	fake.repositoryFromStringReturns = struct {
+		result1 attestation.Repository
+		result2 error
+	}{result1, result2}
+}
+
+func (fake *FakeAgentImplementation) RepositoryFromStringReturnsOnCall(i int, result1 attestation.Repository, result2 error) {
+	fake.repositoryFromStringMutex.Lock()
+	defer fake.repositoryFromStringMutex.Unlock()
+	fake.RepositoryFromStringStub = nil
+	if fake.repositoryFromStringReturnsOnCall == nil {
+		fake.repositoryFromStringReturnsOnCall = make(map[int]struct {
+			result1 attestation.Repository
+			result2 error
+		})
+	}
+	fake.repositoryFromStringReturnsOnCall[i] = struct {
+		result1 attestation.Repository
 		result2 error
 	}{result1, result2}
 }

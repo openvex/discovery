@@ -1,0 +1,33 @@
+{
+  "_type": "https://in-toto.io/Statement/v1",
+  "subject": [
+    {
+      "name": "wolfi-base",
+      "digest": {
+        "sha256": "4d31ef1460be2813657ce7ab3cfd0df2a7366a9b72732d4978b2794cbeb8cd32"
+      }
+    }
+  ],
+  "predicateType": "https://openvex.dev/ns/v0.2.0",
+  "predicate": {
+    "@context": "https://openvex.dev/ns/v0.2.0",
+    "@id": "https://openvex.dev/docs/example/vex-discovery-test-1",
+    "author": "OpenVEX Discovery Tests",
+    "timestamp": "2026-12-08T00:00:00Z",
+    "version": 1,
+    "statements": [
+      {
+        "vulnerability": {
+          "name": "CVE-2023-00001"
+        },
+        "products": [
+          {
+            "@id": "pkg:oci/wolfi-base@sha256%3A4d31ef1460be2813657ce7ab3cfd0df2a7366a9b72732d4978b2794cbeb8cd32"
+          }
+        ],
+        "status": "not_affected",
+        "justification": "vulnerable_code_not_present"
+      }
+    ]
+  }
+}
