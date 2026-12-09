@@ -4,10 +4,12 @@
 package discovery
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/openvex/go-vex/pkg/vex"
 	purl "github.com/package-url/packageurl-go"
+	"github.com/policylabs/attestation"
 
 	"github.com/openvex/discovery/pkg/discovery/options"
 )
@@ -18,6 +20,8 @@ type agentImplementation interface {
 	ParsePurl(string) (*purl.PackageURL, error)
 	GetPackageProbe(options.Options, *purl.PackageURL) (VexProbe, error)
 	FindDocumentsFromPurl(options.Options, VexProbe, *purl.PackageURL) ([]*vex.VEX, error)
+	ResolvePurl(options.Options, SubjectProbe, *purl.PackageURL) (attestation.Subject, error)
+	FindDocumentsFromSubject(options.Options, SubjectProbe, attestation.Subject) ([]*vex.VEX, error)
 }
 
 type defaultAgentImplementation struct{}
@@ -44,6 +48,28 @@ func (pi *defaultAgentImplementation) GetPackageProbe(opts options.Options, p *p
 // the specified purl.
 func (pi *defaultAgentImplementation) FindDocumentsFromPurl(opts options.Options, pkgProbe VexProbe, p *purl.PackageURL) ([]*vex.VEX, error) {
 	docs, err := pkgProbe.FindDocumentsFromPurl(opts, *p)
+	if err != nil {
+		return nil, fmt.Errorf("looking for documents: %w", err)
+	}
+	return docs, nil
+}
+
+// ResolvePurl resolves a package URL to the subject it identifies.
+func (pi *defaultAgentImplementation) ResolvePurl(opts options.Options, pkgProbe SubjectProbe, p *purl.PackageURL) (attestation.Subject, error) {
+	subject, err := pkgProbe.ResolvePurl(opts, *p)
+	if err != nil {
+		return nil, fmt.Errorf("resolving package url: %w", err)
+	}
+	if subject == nil {
+		return nil, errors.New("probe did not return a subject for the package url")
+	}
+	return subject, nil
+}
+
+// FindDocumentsFromSubject looks for documents about a subject in the
+// locations a probe knows about.
+func (pi *defaultAgentImplementation) FindDocumentsFromSubject(opts options.Options, pkgProbe SubjectProbe, subject attestation.Subject) ([]*vex.VEX, error) {
+	docs, err := pkgProbe.FindDocumentsFromSubject(opts, subject)
 	if err != nil {
 		return nil, fmt.Errorf("looking for documents: %w", err)
 	}

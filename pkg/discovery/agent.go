@@ -68,6 +68,10 @@ func (agent *Agent) SetImplementation(impl agentImplementation) {
 
 // ProbePURL examines an PackageURL and retrieves all the OpenVEX documents
 // it can find by testing known locations of its identifiers and type.
+//
+// When the probe of the purl type supports it, the package URL is resolved
+// only once to the coordinates and digest of the package and the documents
+// are looked up from them.
 func (agent *Agent) ProbePurl(purlString string) ([]*vex.VEX, error) {
 	p, err := agent.impl.ParsePurl(purlString)
 	if err != nil {
@@ -79,7 +83,21 @@ func (agent *Agent) ProbePurl(purlString string) ([]*vex.VEX, error) {
 		return nil, fmt.Errorf("getting package probe for purl type %s: %w", p.Type, err)
 	}
 
-	docs, err := agent.impl.FindDocumentsFromPurl(agent.Options, pkgProbe, p)
+	subjectProbe, ok := pkgProbe.(SubjectProbe)
+	if !ok {
+		docs, err := agent.impl.FindDocumentsFromPurl(agent.Options, pkgProbe, p)
+		if err != nil {
+			return nil, fmt.Errorf("fetching documents: %w", err)
+		}
+		return docs, nil
+	}
+
+	subject, err := agent.impl.ResolvePurl(agent.Options, subjectProbe, p)
+	if err != nil {
+		return nil, fmt.Errorf("fetching documents: %w", err)
+	}
+
+	docs, err := agent.impl.FindDocumentsFromSubject(agent.Options, subjectProbe, subject)
 	if err != nil {
 		return nil, fmt.Errorf("fetching documents: %w", err)
 	}
