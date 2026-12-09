@@ -8,15 +8,14 @@ import (
 	"github.com/openvex/discovery/pkg/discovery/options"
 	"github.com/openvex/go-vex/pkg/vex"
 	packageurl "github.com/package-url/packageurl-go"
-	ocia "github.com/sigstore/cosign/v3/pkg/oci"
 )
 
 type FakeOciImplementation struct {
-	DownloadDocumentsStub        func(options.Options, ocia.SignedEntity) ([]*vex.VEX, error)
+	DownloadDocumentsStub        func(options.Options, name.Digest) ([]*vex.VEX, error)
 	downloadDocumentsMutex       sync.RWMutex
 	downloadDocumentsArgsForCall []struct {
 		arg1 options.Options
-		arg2 ocia.SignedEntity
+		arg2 name.Digest
 	}
 	downloadDocumentsReturns struct {
 		result1 []*vex.VEX
@@ -40,18 +39,18 @@ type FakeOciImplementation struct {
 		result1 name.Reference
 		result2 error
 	}
-	ResolveImageReferenceStub        func(options.Options, name.Reference) (ocia.SignedEntity, error)
+	ResolveImageReferenceStub        func(options.Options, name.Reference) (name.Digest, error)
 	resolveImageReferenceMutex       sync.RWMutex
 	resolveImageReferenceArgsForCall []struct {
 		arg1 options.Options
 		arg2 name.Reference
 	}
 	resolveImageReferenceReturns struct {
-		result1 ocia.SignedEntity
+		result1 name.Digest
 		result2 error
 	}
 	resolveImageReferenceReturnsOnCall map[int]struct {
-		result1 ocia.SignedEntity
+		result1 name.Digest
 		result2 error
 	}
 	VerifyOptionsStub        func(*options.Options) error
@@ -69,12 +68,12 @@ type FakeOciImplementation struct {
 	invocationsMutex sync.RWMutex
 }
 
-func (fake *FakeOciImplementation) DownloadDocuments(arg1 options.Options, arg2 ocia.SignedEntity) ([]*vex.VEX, error) {
+func (fake *FakeOciImplementation) DownloadDocuments(arg1 options.Options, arg2 name.Digest) ([]*vex.VEX, error) {
 	fake.downloadDocumentsMutex.Lock()
 	ret, specificReturn := fake.downloadDocumentsReturnsOnCall[len(fake.downloadDocumentsArgsForCall)]
 	fake.downloadDocumentsArgsForCall = append(fake.downloadDocumentsArgsForCall, struct {
 		arg1 options.Options
-		arg2 ocia.SignedEntity
+		arg2 name.Digest
 	}{arg1, arg2})
 	stub := fake.DownloadDocumentsStub
 	fakeReturns := fake.downloadDocumentsReturns
@@ -95,13 +94,13 @@ func (fake *FakeOciImplementation) DownloadDocumentsCallCount() int {
 	return len(fake.downloadDocumentsArgsForCall)
 }
 
-func (fake *FakeOciImplementation) DownloadDocumentsCalls(stub func(options.Options, ocia.SignedEntity) ([]*vex.VEX, error)) {
+func (fake *FakeOciImplementation) DownloadDocumentsCalls(stub func(options.Options, name.Digest) ([]*vex.VEX, error)) {
 	fake.downloadDocumentsMutex.Lock()
 	defer fake.downloadDocumentsMutex.Unlock()
 	fake.DownloadDocumentsStub = stub
 }
 
-func (fake *FakeOciImplementation) DownloadDocumentsArgsForCall(i int) (options.Options, ocia.SignedEntity) {
+func (fake *FakeOciImplementation) DownloadDocumentsArgsForCall(i int) (options.Options, name.Digest) {
 	fake.downloadDocumentsMutex.RLock()
 	defer fake.downloadDocumentsMutex.RUnlock()
 	argsForCall := fake.downloadDocumentsArgsForCall[i]
@@ -199,7 +198,7 @@ func (fake *FakeOciImplementation) PurlToReferenceReturnsOnCall(i int, result1 n
 	}{result1, result2}
 }
 
-func (fake *FakeOciImplementation) ResolveImageReference(arg1 options.Options, arg2 name.Reference) (ocia.SignedEntity, error) {
+func (fake *FakeOciImplementation) ResolveImageReference(arg1 options.Options, arg2 name.Reference) (name.Digest, error) {
 	fake.resolveImageReferenceMutex.Lock()
 	ret, specificReturn := fake.resolveImageReferenceReturnsOnCall[len(fake.resolveImageReferenceArgsForCall)]
 	fake.resolveImageReferenceArgsForCall = append(fake.resolveImageReferenceArgsForCall, struct {
@@ -225,7 +224,7 @@ func (fake *FakeOciImplementation) ResolveImageReferenceCallCount() int {
 	return len(fake.resolveImageReferenceArgsForCall)
 }
 
-func (fake *FakeOciImplementation) ResolveImageReferenceCalls(stub func(options.Options, name.Reference) (ocia.SignedEntity, error)) {
+func (fake *FakeOciImplementation) ResolveImageReferenceCalls(stub func(options.Options, name.Reference) (name.Digest, error)) {
 	fake.resolveImageReferenceMutex.Lock()
 	defer fake.resolveImageReferenceMutex.Unlock()
 	fake.ResolveImageReferenceStub = stub
@@ -238,28 +237,28 @@ func (fake *FakeOciImplementation) ResolveImageReferenceArgsForCall(i int) (opti
 	return argsForCall.arg1, argsForCall.arg2
 }
 
-func (fake *FakeOciImplementation) ResolveImageReferenceReturns(result1 ocia.SignedEntity, result2 error) {
+func (fake *FakeOciImplementation) ResolveImageReferenceReturns(result1 name.Digest, result2 error) {
 	fake.resolveImageReferenceMutex.Lock()
 	defer fake.resolveImageReferenceMutex.Unlock()
 	fake.ResolveImageReferenceStub = nil
 	fake.resolveImageReferenceReturns = struct {
-		result1 ocia.SignedEntity
+		result1 name.Digest
 		result2 error
 	}{result1, result2}
 }
 
-func (fake *FakeOciImplementation) ResolveImageReferenceReturnsOnCall(i int, result1 ocia.SignedEntity, result2 error) {
+func (fake *FakeOciImplementation) ResolveImageReferenceReturnsOnCall(i int, result1 name.Digest, result2 error) {
 	fake.resolveImageReferenceMutex.Lock()
 	defer fake.resolveImageReferenceMutex.Unlock()
 	fake.ResolveImageReferenceStub = nil
 	if fake.resolveImageReferenceReturnsOnCall == nil {
 		fake.resolveImageReferenceReturnsOnCall = make(map[int]struct {
-			result1 ocia.SignedEntity
+			result1 name.Digest
 			result2 error
 		})
 	}
 	fake.resolveImageReferenceReturnsOnCall[i] = struct {
-		result1 ocia.SignedEntity
+		result1 name.Digest
 		result2 error
 	}{result1, result2}
 }
@@ -328,14 +327,6 @@ func (fake *FakeOciImplementation) VerifyOptionsReturnsOnCall(i int, result1 err
 func (fake *FakeOciImplementation) Invocations() map[string][][]interface{} {
 	fake.invocationsMutex.RLock()
 	defer fake.invocationsMutex.RUnlock()
-	fake.downloadDocumentsMutex.RLock()
-	defer fake.downloadDocumentsMutex.RUnlock()
-	fake.purlToReferenceMutex.RLock()
-	defer fake.purlToReferenceMutex.RUnlock()
-	fake.resolveImageReferenceMutex.RLock()
-	defer fake.resolveImageReferenceMutex.RUnlock()
-	fake.verifyOptionsMutex.RLock()
-	defer fake.verifyOptionsMutex.RUnlock()
 	copiedInvocations := map[string][][]interface{}{}
 	for key, value := range fake.invocations {
 		copiedInvocations[key] = value

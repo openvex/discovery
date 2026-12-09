@@ -10,7 +10,6 @@ import (
 	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/openvex/go-vex/pkg/vex"
 	purl "github.com/package-url/packageurl-go"
-	ociremote "github.com/sigstore/cosign/v3/pkg/oci/remote"
 	"github.com/stretchr/testify/require"
 
 	"github.com/openvex/discovery/pkg/discovery/options"
@@ -44,10 +43,10 @@ func TestDownloadDocuments(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ref, err := name.ParseReference(tc.reference)
 			require.NoError(t, err)
-			se, err := ociremote.SignedEntity(ref)
+			image, err := impl.ResolveImageReference(tc.options, ref)
 			require.NoError(t, err)
 
-			docs, err := impl.DownloadDocuments(tc.options, se)
+			docs, err := impl.DownloadDocuments(tc.options, image)
 			if tc.mustErr {
 				require.Error(t, err)
 				return
@@ -91,7 +90,7 @@ func TestFindDocumentsFromPurl(t *testing.T) {
 			name: "resolveimagereference fails",
 			prepare: func(p *Prober) {
 				impl := &ocifakes.FakeOciImplementation{}
-				impl.ResolveImageReferenceReturns(nil, syntErr)
+				impl.ResolveImageReferenceReturns(name.Digest{}, syntErr)
 				p.impl = impl
 			},
 			mustErr: true,
