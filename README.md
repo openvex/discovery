@@ -43,6 +43,43 @@ func main() {
 
 ```
 
+## Looking in Attestation Repositories
+
+When probing a package URL, the agent resolves it once to the coordinates of
+the package and its digest. For a container image, that is its repository and
+the image digest. The agent reads the attestations attached to the image in
+its registry and can use the digest to look for more OpenVEX attestations in
+other places.
+
+To add a place to look in, add an attestation repository to the agent using an
+init string of the drivers of
+[OpenSSF's PolicyLabs collector](https://github.com/policylabs/collector). For
+example, to also read the GitHub attestations store of a repository:
+
+```golang
+	agent := discovery.NewAgent()
+
+	// Look for attestations in the GitHub attestations store of org/repo.
+	// The GitHub token is read from the GITHUB_TOKEN environment variable.
+	if err := agent.AddRepositoryFromString("github:org/repo"); err != nil {
+		fmt.Fprintln(os.Stderr, err.Error())
+		os.Exit(1)
+	}
+
+	vexDocuments, err := agent.ProbePurl(
+		"pkg:oci/image@sha256%3A4d31ef1460be2813657ce7ab3cfd0df2a7366a9b72732d4978b2794cbeb8cd32?repository_url=ghcr.io%2Forg%2Fimage",
+	)
+```
+
+If you already know the digest of an artifact, the repositories added to the
+agent can be queried without a package URL:
+
+```golang
+	vexDocuments, err := agent.ProbeDigest(
+		"sha256", "4d31ef1460be2813657ce7ab3cfd0df2a7366a9b72732d4978b2794cbeb8cd32",
+	)
+```
+
 ## Operation
 
 Just as SBOMs, VEX data can be stored in a variety of locations: git repositories.
