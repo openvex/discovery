@@ -9,9 +9,19 @@ import (
 	"github.com/openvex/go-vex/pkg/vex"
 	packageurl "github.com/package-url/packageurl-go"
 	"github.com/policylabs/attestation"
+	v1 "github.com/policylabs/signer/api/v1"
 )
 
 type FakeAgentImplementation struct {
+	ExtractDocumentsStub        func(options.Options, []attestation.Envelope) []*vex.VEX
+	extractDocumentsMutex       sync.RWMutex
+	extractDocumentsArgsForCall []FakeAgentImplementationExtractDocumentsArgs
+	extractDocumentsReturns     struct {
+		result1 []*vex.VEX
+	}
+	extractDocumentsReturnsOnCall map[int]struct {
+		result1 []*vex.VEX
+	}
 	FindDocumentsFromPurlStub        func(options.Options, discovery.VexProbe, *packageurl.PackageURL) ([]*vex.VEX, error)
 	findDocumentsFromPurlMutex       sync.RWMutex
 	findDocumentsFromPurlArgsForCall []FakeAgentImplementationFindDocumentsFromPurlArgs
@@ -89,6 +99,17 @@ type FakeAgentImplementation struct {
 		result1 *packageurl.PackageURL
 		result2 error
 	}
+	ParseSignerStub        func(string) (*v1.Identity, error)
+	parseSignerMutex       sync.RWMutex
+	parseSignerArgsForCall []FakeAgentImplementationParseSignerArgs
+	parseSignerReturns     struct {
+		result1 *v1.Identity
+		result2 error
+	}
+	parseSignerReturnsOnCall map[int]struct {
+		result1 *v1.Identity
+		result2 error
+	}
 	RepositoryFromStringStub        func(string) (attestation.Repository, error)
 	repositoryFromStringMutex       sync.RWMutex
 	repositoryFromStringArgsForCall []FakeAgentImplementationRepositoryFromStringArgs
@@ -111,12 +132,27 @@ type FakeAgentImplementation struct {
 		result1 attestation.Subject
 		result2 error
 	}
+	TrustedEnvelopesStub        func(options.Options, []attestation.Envelope, []*v1.Identity) []attestation.Envelope
+	trustedEnvelopesMutex       sync.RWMutex
+	trustedEnvelopesArgsForCall []FakeAgentImplementationTrustedEnvelopesArgs
+	trustedEnvelopesReturns     struct {
+		result1 []attestation.Envelope
+	}
+	trustedEnvelopesReturnsOnCall map[int]struct {
+		result1 []attestation.Envelope
+	}
 	VerifyEnvelopesStub        func(options.Options, []attestation.Envelope)
 	verifyEnvelopesMutex       sync.RWMutex
 	verifyEnvelopesArgsForCall []FakeAgentImplementationVerifyEnvelopesArgs
 	invocations                map[string][][]interface{}
 	callOrder                  []string
 	invocationsMutex           sync.RWMutex
+}
+
+// FakeAgentImplementationExtractDocumentsArgs holds the arguments of one call to ExtractDocuments.
+type FakeAgentImplementationExtractDocumentsArgs struct {
+	Arg1 options.Options
+	Arg2 []attestation.Envelope
 }
 
 // FakeAgentImplementationFindDocumentsFromPurlArgs holds the arguments of one call to FindDocumentsFromPurl.
@@ -165,6 +201,11 @@ type FakeAgentImplementationParsePurlArgs struct {
 	Arg1 string
 }
 
+// FakeAgentImplementationParseSignerArgs holds the arguments of one call to ParseSigner.
+type FakeAgentImplementationParseSignerArgs struct {
+	Arg1 string
+}
+
 // FakeAgentImplementationRepositoryFromStringArgs holds the arguments of one call to RepositoryFromString.
 type FakeAgentImplementationRepositoryFromStringArgs struct {
 	Arg1 string
@@ -177,10 +218,89 @@ type FakeAgentImplementationResolvePurlArgs struct {
 	Arg3 *packageurl.PackageURL
 }
 
+// FakeAgentImplementationTrustedEnvelopesArgs holds the arguments of one call to TrustedEnvelopes.
+type FakeAgentImplementationTrustedEnvelopesArgs struct {
+	Arg1 options.Options
+	Arg2 []attestation.Envelope
+	Arg3 []*v1.Identity
+}
+
 // FakeAgentImplementationVerifyEnvelopesArgs holds the arguments of one call to VerifyEnvelopes.
 type FakeAgentImplementationVerifyEnvelopesArgs struct {
 	Arg1 options.Options
 	Arg2 []attestation.Envelope
+}
+
+func (fake *FakeAgentImplementation) ExtractDocuments(arg1 options.Options, arg2 []attestation.Envelope) []*vex.VEX {
+	var arg2Copy []attestation.Envelope
+	if arg2 != nil {
+		arg2Copy = make([]attestation.Envelope, len(arg2))
+		copy(arg2Copy, arg2)
+	}
+	fake.extractDocumentsMutex.Lock()
+	ret, specificReturn := fake.extractDocumentsReturnsOnCall[len(fake.extractDocumentsArgsForCall)]
+	fake.extractDocumentsArgsForCall = append(fake.extractDocumentsArgsForCall, FakeAgentImplementationExtractDocumentsArgs{arg1, arg2Copy})
+	stub := fake.ExtractDocumentsStub
+	fakeReturns := fake.extractDocumentsReturns
+	fake.recordInvocation("ExtractDocuments", []interface{}{arg1, arg2Copy})
+	fake.extractDocumentsMutex.Unlock()
+	if stub != nil {
+		return stub(arg1, arg2)
+	}
+	if specificReturn {
+		return ret.result1
+	}
+	return fakeReturns.result1
+}
+
+func (fake *FakeAgentImplementation) ExtractDocumentsCallCount() int {
+	fake.extractDocumentsMutex.RLock()
+	defer fake.extractDocumentsMutex.RUnlock()
+	return len(fake.extractDocumentsArgsForCall)
+}
+
+func (fake *FakeAgentImplementation) ExtractDocumentsCalls(stub func(options.Options, []attestation.Envelope) []*vex.VEX) {
+	fake.extractDocumentsMutex.Lock()
+	defer fake.extractDocumentsMutex.Unlock()
+	fake.ExtractDocumentsStub = stub
+}
+
+func (fake *FakeAgentImplementation) ExtractDocumentsArgsForCall(i int) (options.Options, []attestation.Envelope) {
+	fake.extractDocumentsMutex.RLock()
+	defer fake.extractDocumentsMutex.RUnlock()
+	argsForCall := fake.extractDocumentsArgsForCall[i]
+	return argsForCall.Arg1, argsForCall.Arg2
+}
+
+func (fake *FakeAgentImplementation) ExtractDocumentsArgs() []FakeAgentImplementationExtractDocumentsArgs {
+	fake.extractDocumentsMutex.RLock()
+	defer fake.extractDocumentsMutex.RUnlock()
+	args := make([]FakeAgentImplementationExtractDocumentsArgs, len(fake.extractDocumentsArgsForCall))
+	copy(args, fake.extractDocumentsArgsForCall)
+	return args
+}
+
+func (fake *FakeAgentImplementation) ExtractDocumentsReturns(result1 []*vex.VEX) {
+	fake.extractDocumentsMutex.Lock()
+	defer fake.extractDocumentsMutex.Unlock()
+	fake.ExtractDocumentsStub = nil
+	fake.extractDocumentsReturns = struct {
+		result1 []*vex.VEX
+	}{result1}
+}
+
+func (fake *FakeAgentImplementation) ExtractDocumentsReturnsOnCall(i int, result1 []*vex.VEX) {
+	fake.extractDocumentsMutex.Lock()
+	defer fake.extractDocumentsMutex.Unlock()
+	fake.ExtractDocumentsStub = nil
+	if fake.extractDocumentsReturnsOnCall == nil {
+		fake.extractDocumentsReturnsOnCall = make(map[int]struct {
+			result1 []*vex.VEX
+		})
+	}
+	fake.extractDocumentsReturnsOnCall[i] = struct {
+		result1 []*vex.VEX
+	}{result1}
 }
 
 func (fake *FakeAgentImplementation) FindDocumentsFromPurl(arg1 options.Options, arg2 discovery.VexProbe, arg3 *packageurl.PackageURL) ([]*vex.VEX, error) {
@@ -683,6 +803,76 @@ func (fake *FakeAgentImplementation) ParsePurlReturnsOnCall(i int, result1 *pack
 	}{result1, result2}
 }
 
+func (fake *FakeAgentImplementation) ParseSigner(arg1 string) (*v1.Identity, error) {
+	fake.parseSignerMutex.Lock()
+	ret, specificReturn := fake.parseSignerReturnsOnCall[len(fake.parseSignerArgsForCall)]
+	fake.parseSignerArgsForCall = append(fake.parseSignerArgsForCall, FakeAgentImplementationParseSignerArgs{arg1})
+	stub := fake.ParseSignerStub
+	fakeReturns := fake.parseSignerReturns
+	fake.recordInvocation("ParseSigner", []interface{}{arg1})
+	fake.parseSignerMutex.Unlock()
+	if stub != nil {
+		return stub(arg1)
+	}
+	if specificReturn {
+		return ret.result1, ret.result2
+	}
+	return fakeReturns.result1, fakeReturns.result2
+}
+
+func (fake *FakeAgentImplementation) ParseSignerCallCount() int {
+	fake.parseSignerMutex.RLock()
+	defer fake.parseSignerMutex.RUnlock()
+	return len(fake.parseSignerArgsForCall)
+}
+
+func (fake *FakeAgentImplementation) ParseSignerCalls(stub func(string) (*v1.Identity, error)) {
+	fake.parseSignerMutex.Lock()
+	defer fake.parseSignerMutex.Unlock()
+	fake.ParseSignerStub = stub
+}
+
+func (fake *FakeAgentImplementation) ParseSignerArgsForCall(i int) string {
+	fake.parseSignerMutex.RLock()
+	defer fake.parseSignerMutex.RUnlock()
+	argsForCall := fake.parseSignerArgsForCall[i]
+	return argsForCall.Arg1
+}
+
+func (fake *FakeAgentImplementation) ParseSignerArgs() []FakeAgentImplementationParseSignerArgs {
+	fake.parseSignerMutex.RLock()
+	defer fake.parseSignerMutex.RUnlock()
+	args := make([]FakeAgentImplementationParseSignerArgs, len(fake.parseSignerArgsForCall))
+	copy(args, fake.parseSignerArgsForCall)
+	return args
+}
+
+func (fake *FakeAgentImplementation) ParseSignerReturns(result1 *v1.Identity, result2 error) {
+	fake.parseSignerMutex.Lock()
+	defer fake.parseSignerMutex.Unlock()
+	fake.ParseSignerStub = nil
+	fake.parseSignerReturns = struct {
+		result1 *v1.Identity
+		result2 error
+	}{result1, result2}
+}
+
+func (fake *FakeAgentImplementation) ParseSignerReturnsOnCall(i int, result1 *v1.Identity, result2 error) {
+	fake.parseSignerMutex.Lock()
+	defer fake.parseSignerMutex.Unlock()
+	fake.ParseSignerStub = nil
+	if fake.parseSignerReturnsOnCall == nil {
+		fake.parseSignerReturnsOnCall = make(map[int]struct {
+			result1 *v1.Identity
+			result2 error
+		})
+	}
+	fake.parseSignerReturnsOnCall[i] = struct {
+		result1 *v1.Identity
+		result2 error
+	}{result1, result2}
+}
+
 func (fake *FakeAgentImplementation) RepositoryFromString(arg1 string) (attestation.Repository, error) {
 	fake.repositoryFromStringMutex.Lock()
 	ret, specificReturn := fake.repositoryFromStringReturnsOnCall[len(fake.repositoryFromStringArgsForCall)]
@@ -821,6 +1011,83 @@ func (fake *FakeAgentImplementation) ResolvePurlReturnsOnCall(i int, result1 att
 		result1 attestation.Subject
 		result2 error
 	}{result1, result2}
+}
+
+func (fake *FakeAgentImplementation) TrustedEnvelopes(arg1 options.Options, arg2 []attestation.Envelope, arg3 []*v1.Identity) []attestation.Envelope {
+	var arg2Copy []attestation.Envelope
+	if arg2 != nil {
+		arg2Copy = make([]attestation.Envelope, len(arg2))
+		copy(arg2Copy, arg2)
+	}
+	var arg3Copy []*v1.Identity
+	if arg3 != nil {
+		arg3Copy = make([]*v1.Identity, len(arg3))
+		copy(arg3Copy, arg3)
+	}
+	fake.trustedEnvelopesMutex.Lock()
+	ret, specificReturn := fake.trustedEnvelopesReturnsOnCall[len(fake.trustedEnvelopesArgsForCall)]
+	fake.trustedEnvelopesArgsForCall = append(fake.trustedEnvelopesArgsForCall, FakeAgentImplementationTrustedEnvelopesArgs{arg1, arg2Copy, arg3Copy})
+	stub := fake.TrustedEnvelopesStub
+	fakeReturns := fake.trustedEnvelopesReturns
+	fake.recordInvocation("TrustedEnvelopes", []interface{}{arg1, arg2Copy, arg3Copy})
+	fake.trustedEnvelopesMutex.Unlock()
+	if stub != nil {
+		return stub(arg1, arg2, arg3)
+	}
+	if specificReturn {
+		return ret.result1
+	}
+	return fakeReturns.result1
+}
+
+func (fake *FakeAgentImplementation) TrustedEnvelopesCallCount() int {
+	fake.trustedEnvelopesMutex.RLock()
+	defer fake.trustedEnvelopesMutex.RUnlock()
+	return len(fake.trustedEnvelopesArgsForCall)
+}
+
+func (fake *FakeAgentImplementation) TrustedEnvelopesCalls(stub func(options.Options, []attestation.Envelope, []*v1.Identity) []attestation.Envelope) {
+	fake.trustedEnvelopesMutex.Lock()
+	defer fake.trustedEnvelopesMutex.Unlock()
+	fake.TrustedEnvelopesStub = stub
+}
+
+func (fake *FakeAgentImplementation) TrustedEnvelopesArgsForCall(i int) (options.Options, []attestation.Envelope, []*v1.Identity) {
+	fake.trustedEnvelopesMutex.RLock()
+	defer fake.trustedEnvelopesMutex.RUnlock()
+	argsForCall := fake.trustedEnvelopesArgsForCall[i]
+	return argsForCall.Arg1, argsForCall.Arg2, argsForCall.Arg3
+}
+
+func (fake *FakeAgentImplementation) TrustedEnvelopesArgs() []FakeAgentImplementationTrustedEnvelopesArgs {
+	fake.trustedEnvelopesMutex.RLock()
+	defer fake.trustedEnvelopesMutex.RUnlock()
+	args := make([]FakeAgentImplementationTrustedEnvelopesArgs, len(fake.trustedEnvelopesArgsForCall))
+	copy(args, fake.trustedEnvelopesArgsForCall)
+	return args
+}
+
+func (fake *FakeAgentImplementation) TrustedEnvelopesReturns(result1 []attestation.Envelope) {
+	fake.trustedEnvelopesMutex.Lock()
+	defer fake.trustedEnvelopesMutex.Unlock()
+	fake.TrustedEnvelopesStub = nil
+	fake.trustedEnvelopesReturns = struct {
+		result1 []attestation.Envelope
+	}{result1}
+}
+
+func (fake *FakeAgentImplementation) TrustedEnvelopesReturnsOnCall(i int, result1 []attestation.Envelope) {
+	fake.trustedEnvelopesMutex.Lock()
+	defer fake.trustedEnvelopesMutex.Unlock()
+	fake.TrustedEnvelopesStub = nil
+	if fake.trustedEnvelopesReturnsOnCall == nil {
+		fake.trustedEnvelopesReturnsOnCall = make(map[int]struct {
+			result1 []attestation.Envelope
+		})
+	}
+	fake.trustedEnvelopesReturnsOnCall[i] = struct {
+		result1 []attestation.Envelope
+	}{result1}
 }
 
 func (fake *FakeAgentImplementation) VerifyEnvelopes(arg1 options.Options, arg2 []attestation.Envelope) {

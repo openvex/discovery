@@ -12,12 +12,14 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/openvex/go-vex/pkg/attestation"
 	"github.com/openvex/go-vex/pkg/vex"
 	cattestation "github.com/policylabs/attestation"
 	"github.com/policylabs/collector"
 	"github.com/policylabs/collector/filters"
+	sapi "github.com/policylabs/signer/api/v1"
 
 	"github.com/openvex/discovery/pkg/discovery/options"
 )
@@ -115,6 +117,69 @@ func Verify(opts options.Options, envs []cattestation.Envelope) {
 			)
 		}
 	}
+}
+
+// Trusted returns the envelopes of a list signed by one of the identities
+// passed. The rest are dropped: those that are not signed, those with a
+// signature that did not verify and those signed by someone else.
+//
+// The envelopes are expected to be verified already, see Verify. With no
+// identities, nothing is trusted and nothing is returned.
+func Trusted(opts options.Options, envs []cattestation.Envelope, signers []*sapi.Identity) []cattestation.Envelope {
+	ctx := Context(opts)
+	debug := func(i int, reason string) {
+		if opts.Logger != nil {
+			opts.Logger.DebugContext(ctx, fmt.Sprintf("ignoring openvex attestation #%d: %s", i, reason))
+		}
+	}
+
+	trusted := make([]cattestation.Envelope, 0, len(envs))
+	for i, env := range envs {
+		if env == nil {
+			continue
+		}
+		verification := env.GetVerification()
+		if verification == nil || !verification.GetVerified() {
+			debug(i, "it has no valid signature")
+			continue
+		}
+
+		matched := false
+		for _, id := range signers {
+			if id != nil && verification.MatchesIdentity(id) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			debug(i, "signed by "+signerNames(verification))
+			continue
+		}
+		trusted = append(trusted, env)
+	}
+
+	if dropped := len(envs) - len(trusted); dropped > 0 && opts.Logger != nil {
+		opts.Logger.InfoContext(ctx, fmt.Sprintf(
+			"ignored %d of %d openvex attestations: not signed by a trusted identity", dropped, len(envs),
+		))
+	}
+	return trusted
+}
+
+// signerNames returns the signers of a verified attestation, to log them
+func signerNames(verification cattestation.Verification) string {
+	v, ok := verification.(*sapi.Verification)
+	if !ok {
+		return "an untrusted identity"
+	}
+	names := []string{}
+	for _, id := range v.GetSignature().GetIdentities() {
+		names = append(names, id.Principal())
+	}
+	if len(names) == 0 {
+		return "an untrusted identity"
+	}
+	return strings.Join(names, ", ") + ", not a trusted signer"
 }
 
 // Deduplicate returns the list of documents without those that are repeated,

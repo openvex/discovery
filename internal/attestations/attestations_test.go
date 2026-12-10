@@ -11,6 +11,7 @@ import (
 	"github.com/openvex/go-vex/pkg/vex"
 	cattestation "github.com/policylabs/attestation"
 	"github.com/policylabs/collector/repository/filesystem"
+	sapi "github.com/policylabs/signer/api/v1"
 	"github.com/stretchr/testify/require"
 
 	"github.com/openvex/discovery/pkg/discovery/options"
@@ -176,4 +177,97 @@ func TestVerify(t *testing.T) {
 	for _, env := range unsigned {
 		require.Nil(t, env.GetVerification())
 	}
+}
+
+const (
+	actionsIssuer = "https://token.actions.githubusercontent.com"
+	googleIssuer  = "https://accounts.google.com"
+	testEmail     = "someone@example.com"
+	testWorkflow  = "https://github.com/example/actions/.github/workflows/vex.yaml"
+	testSource    = "https://github.com/example/project"
+)
+
+// signedEnvelope is an envelope with a canned verification
+type signedEnvelope struct {
+	cattestation.Envelope
+	name         string
+	verification *sapi.Verification
+}
+
+func (se *signedEnvelope) GetVerification() cattestation.Verification {
+	if se.verification == nil {
+		return nil
+	}
+	return se.verification
+}
+
+// signedBy returns an envelope with a valid sigstore signature
+func signedBy(name, issuer, identity, source string) *signedEnvelope {
+	return &signedEnvelope{name: name, verification: &sapi.Verification{
+		Signature: &sapi.SignatureVerification{
+			Verified: true,
+			Identities: []*sapi.Identity{{Sigstore: &sapi.IdentitySigstore{
+				Issuer: issuer, Identity: identity, SourceRepositoryUri: source,
+			}}},
+		},
+	}}
+}
+
+func TestTrusted(t *testing.T) {
+	t.Parallel()
+
+	badSignature := signedBy("bad-signature", googleIssuer, testEmail, "")
+	badSignature.verification.Signature.Verified = false
+
+	envs := []cattestation.Envelope{
+		signedBy("person", googleIssuer, testEmail, ""),
+		signedBy("workflow", actionsIssuer, testWorkflow+"@refs/tags/v1.0.0", testSource),
+		signedBy("other-caller", actionsIssuer, testWorkflow+"@refs/tags/v1.0.0", "https://github.com/mallory/project"),
+		signedBy("other-person", googleIssuer, "mallory@example.com", ""),
+		signedBy("other-issuer", "https://issuer.example", testEmail, ""),
+		badSignature,
+		&signedEnvelope{name: "unsigned"},
+		nil,
+	}
+	identity := func(spec string) *sapi.Identity {
+		id, err := sapi.NewIdentityFromSpec(spec)
+		require.NoError(t, err)
+		return id
+	}
+	person := identity("sigstore::" + googleIssuer + "::" + testEmail)
+	workflow := &sapi.Identity{Sigstore: &sapi.IdentitySigstore{
+		IssuerMatch:              &sapi.StringMatcher{Kind: &sapi.StringMatcher_Exact{Exact: actionsIssuer}},
+		IdentityMatch:            &sapi.StringMatcher{Kind: &sapi.StringMatcher_Regex{Regex: `https://github\.com/example/actions/.+`}},
+		SourceRepositoryUriMatch: &sapi.StringMatcher{Kind: &sapi.StringMatcher_Exact{Exact: testSource}},
+	}}
+
+	for _, tc := range []struct {
+		name     string
+		signers  []*sapi.Identity
+		expected []string
+	}{
+		{"one signer", []*sapi.Identity{person}, []string{"person"}},
+		{"matchers, with the source repository", []*sapi.Identity{workflow}, []string{"workflow"}},
+		{"any of the signers is enough", []*sapi.Identity{workflow, nil, person}, []string{"person", "workflow"}},
+		{"nobody trusted", nil, []string{}},
+		{"signer of nothing", []*sapi.Identity{identity("sigstore::" + googleIssuer + "::nobody@example.com")}, []string{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			names := []string{}
+			for _, env := range Trusted(options.Options{}, envs, tc.signers) {
+				se, ok := env.(*signedEnvelope)
+				require.True(t, ok)
+				names = append(names, se.name)
+			}
+			require.Equal(t, tc.expected, names)
+		})
+	}
+
+	// The unsigned attestations of the test repository are never trusted
+	unsigned, err := FetchAllEnvelopes(options.Default, []cattestation.Repository{testRepository(t)})
+	require.NoError(t, err)
+	require.NotEmpty(t, unsigned)
+	Verify(options.Options{}, unsigned)
+	require.Empty(t, Trusted(options.Options{}, unsigned, []*sapi.Identity{person}))
 }

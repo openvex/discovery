@@ -12,6 +12,7 @@ import (
 	purl "github.com/package-url/packageurl-go"
 	"github.com/policylabs/attestation"
 	"github.com/policylabs/collector"
+	sapi "github.com/policylabs/signer/api/v1"
 
 	"github.com/openvex/discovery/internal/attestations"
 	"github.com/openvex/discovery/pkg/discovery/options"
@@ -29,6 +30,9 @@ type agentImplementation interface {
 	FindEnvelopesFromSubject(options.Options, EnvelopeProbe, attestation.Subject) ([]attestation.Envelope, error)
 	FindEnvelopesInRepositories(options.Options, []attestation.Repository, attestation.Subject) ([]attestation.Envelope, error)
 	VerifyEnvelopes(options.Options, []attestation.Envelope)
+	TrustedEnvelopes(options.Options, []attestation.Envelope, []*sapi.Identity) []attestation.Envelope
+	ExtractDocuments(options.Options, []attestation.Envelope) []*vex.VEX
+	ParseSigner(string) (*sapi.Identity, error)
 	RepositoryFromString(string) (attestation.Repository, error)
 }
 
@@ -117,6 +121,25 @@ func (pi *defaultAgentImplementation) FindEnvelopesInRepositories(opts options.O
 // VerifyEnvelopes verifies the signatures of a list of envelopes.
 func (pi *defaultAgentImplementation) VerifyEnvelopes(opts options.Options, envs []attestation.Envelope) {
 	attestations.Verify(opts, envs)
+}
+
+// TrustedEnvelopes returns the envelopes signed by one of the identities.
+func (pi *defaultAgentImplementation) TrustedEnvelopes(opts options.Options, envs []attestation.Envelope, signers []*sapi.Identity) []attestation.Envelope {
+	return attestations.Trusted(opts, envs, signers)
+}
+
+// ExtractDocuments returns the OpenVEX documents in a list of envelopes.
+func (pi *defaultAgentImplementation) ExtractDocuments(opts options.Options, envs []attestation.Envelope) []*vex.VEX {
+	return attestations.Documents(opts, envs)
+}
+
+// ParseSigner builds a signer identity from an identity spec.
+func (pi *defaultAgentImplementation) ParseSigner(spec string) (*sapi.Identity, error) {
+	id, err := sapi.NewIdentityFromSpec(spec)
+	if err != nil {
+		return nil, fmt.Errorf("parsing identity: %w", err)
+	}
+	return id, nil
 }
 
 var (

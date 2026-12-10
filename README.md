@@ -116,11 +116,49 @@ Some things to keep in mind:
   signed and those with a signature that does not verify. Check the
   verification of each envelope before trusting its document.
 - **A verified signature only says the attestation was signed.** It is up to
-  you to check the identity that signed it is one you trust.
+  you to check the identity that signed it is one you trust, or to give the
+  agent the signers to trust, see below.
 - **The envelopes are not deduplicated**, as the documents are: the same
   document may be attested more than once, by different signers.
 - **Only probes that implement `EnvelopeProbe` contribute envelopes.** The
   built in OCI probe does. The repositories added to the agent always do.
+
+## Trusting Signers
+
+Anyone able to write to a place where the agent looks can add OpenVEX data
+about an artifact, for example to call it not affected by a vulnerability. To
+only get the data of those you trust, give the agent the identities allowed to
+sign it:
+
+```golang
+	agent := discovery.NewAgent()
+
+	// A person or service account
+	err := agent.AddTrustedSignerFromString(
+		"sigstore::https://accounts.google.com::someone@example.com",
+	)
+
+	// Any workflow of a GitHub repository
+	err = agent.AddTrustedSignerFromString(
+		`sigstore(regexp)::https://token\.actions\.githubusercontent\.com::https://github\.com/org/repo/.*`,
+	)
+```
+
+The strings are identity specs of
+[OpenSSF's PolicyLabs signer](https://github.com/policylabs/signer). Use
+`AddTrustedSigner` to pass the identities built in code, which can also
+match other data of the signature, such as the source repository.
+
+Once an agent has trusted signers, all its `Probe*` methods change:
+
+- **Only what a trusted signer signed is returned.** The attestations that
+  are not signed, those with a signature that does not verify and those
+  signed by someone else are dropped. One trusted signer is enough.
+- **Documents that do not come from an attestation are dropped**, as there
+  is no signature to check. This is the case of probes that do not implement
+  `EnvelopeProbe`.
+
+An agent with no trusted signers returns everything it finds, verified or not.
 
 ## Operation
 
