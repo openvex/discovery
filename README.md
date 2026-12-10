@@ -80,6 +80,48 @@ agent can be queried without a package URL:
 	)
 ```
 
+## Getting the Attestations and Their Signers
+
+The `Probe*` methods return OpenVEX documents. Each has a twin that returns
+the attestations the documents were found in, as
+[attestation envelopes](https://github.com/policylabs/attestation):
+`ProbePurlEnvelopes`, `ProbeSubjectEnvelopes` and `ProbeDigestEnvelopes`.
+
+The agent verifies the signature of each envelope before returning it. Use
+them when you need to know who signed a document:
+
+```golang
+	envelopes, err := agent.ProbeDigestEnvelopes(
+		"sha256", "4d31ef1460be2813657ce7ab3cfd0df2a7366a9b72732d4978b2794cbeb8cd32",
+	)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err.Error())
+		os.Exit(1)
+	}
+
+	for _, envelope := range envelopes {
+		verification := envelope.GetVerification()
+		if verification == nil || !verification.GetVerified() {
+			// Not signed, or the signature did not verify
+			continue
+		}
+		// The document is the parsed predicate of the statement
+		doc, ok := envelope.GetStatement().GetPredicate().GetParsed().(*vex.VEX)
+	}
+```
+
+Some things to keep in mind:
+
+- **All the attestations found are returned**, including those that are not
+  signed and those with a signature that does not verify. Check the
+  verification of each envelope before trusting its document.
+- **A verified signature only says the attestation was signed.** It is up to
+  you to check the identity that signed it is one you trust.
+- **The envelopes are not deduplicated**, as the documents are: the same
+  document may be attested more than once, by different signers.
+- **Only probes that implement `EnvelopeProbe` contribute envelopes.** The
+  built in OCI probe does. The repositories added to the agent always do.
+
 ## Operation
 
 Just as SBOMs, VEX data can be stored in a variety of locations: git repositories.

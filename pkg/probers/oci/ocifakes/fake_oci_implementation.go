@@ -8,16 +8,14 @@ import (
 	"github.com/openvex/discovery/pkg/discovery/options"
 	"github.com/openvex/go-vex/pkg/vex"
 	packageurl "github.com/package-url/packageurl-go"
+	"github.com/policylabs/attestation"
 )
 
 type FakeOciImplementation struct {
 	DownloadDocumentsStub        func(options.Options, name.Digest) ([]*vex.VEX, error)
 	downloadDocumentsMutex       sync.RWMutex
-	downloadDocumentsArgsForCall []struct {
-		arg1 options.Options
-		arg2 name.Digest
-	}
-	downloadDocumentsReturns struct {
+	downloadDocumentsArgsForCall []FakeOciImplementationDownloadDocumentsArgs
+	downloadDocumentsReturns     struct {
 		result1 []*vex.VEX
 		result2 error
 	}
@@ -25,13 +23,21 @@ type FakeOciImplementation struct {
 		result1 []*vex.VEX
 		result2 error
 	}
+	DownloadEnvelopesStub        func(options.Options, name.Digest) ([]attestation.Envelope, error)
+	downloadEnvelopesMutex       sync.RWMutex
+	downloadEnvelopesArgsForCall []FakeOciImplementationDownloadEnvelopesArgs
+	downloadEnvelopesReturns     struct {
+		result1 []attestation.Envelope
+		result2 error
+	}
+	downloadEnvelopesReturnsOnCall map[int]struct {
+		result1 []attestation.Envelope
+		result2 error
+	}
 	PurlToReferenceStub        func(options.Options, *packageurl.PackageURL) (name.Reference, error)
 	purlToReferenceMutex       sync.RWMutex
-	purlToReferenceArgsForCall []struct {
-		arg1 options.Options
-		arg2 *packageurl.PackageURL
-	}
-	purlToReferenceReturns struct {
+	purlToReferenceArgsForCall []FakeOciImplementationPurlToReferenceArgs
+	purlToReferenceReturns     struct {
 		result1 name.Reference
 		result2 error
 	}
@@ -41,11 +47,8 @@ type FakeOciImplementation struct {
 	}
 	ResolveImageReferenceStub        func(options.Options, name.Reference) (name.Digest, error)
 	resolveImageReferenceMutex       sync.RWMutex
-	resolveImageReferenceArgsForCall []struct {
-		arg1 options.Options
-		arg2 name.Reference
-	}
-	resolveImageReferenceReturns struct {
+	resolveImageReferenceArgsForCall []FakeOciImplementationResolveImageReferenceArgs
+	resolveImageReferenceReturns     struct {
 		result1 name.Digest
 		result2 error
 	}
@@ -55,26 +58,51 @@ type FakeOciImplementation struct {
 	}
 	VerifyOptionsStub        func(*options.Options) error
 	verifyOptionsMutex       sync.RWMutex
-	verifyOptionsArgsForCall []struct {
-		arg1 *options.Options
-	}
-	verifyOptionsReturns struct {
+	verifyOptionsArgsForCall []FakeOciImplementationVerifyOptionsArgs
+	verifyOptionsReturns     struct {
 		result1 error
 	}
 	verifyOptionsReturnsOnCall map[int]struct {
 		result1 error
 	}
 	invocations      map[string][][]interface{}
+	callOrder        []string
 	invocationsMutex sync.RWMutex
+}
+
+// FakeOciImplementationDownloadDocumentsArgs holds the arguments of one call to DownloadDocuments.
+type FakeOciImplementationDownloadDocumentsArgs struct {
+	Arg1 options.Options
+	Arg2 name.Digest
+}
+
+// FakeOciImplementationDownloadEnvelopesArgs holds the arguments of one call to DownloadEnvelopes.
+type FakeOciImplementationDownloadEnvelopesArgs struct {
+	Arg1 options.Options
+	Arg2 name.Digest
+}
+
+// FakeOciImplementationPurlToReferenceArgs holds the arguments of one call to PurlToReference.
+type FakeOciImplementationPurlToReferenceArgs struct {
+	Arg1 options.Options
+	Arg2 *packageurl.PackageURL
+}
+
+// FakeOciImplementationResolveImageReferenceArgs holds the arguments of one call to ResolveImageReference.
+type FakeOciImplementationResolveImageReferenceArgs struct {
+	Arg1 options.Options
+	Arg2 name.Reference
+}
+
+// FakeOciImplementationVerifyOptionsArgs holds the arguments of one call to VerifyOptions.
+type FakeOciImplementationVerifyOptionsArgs struct {
+	Arg1 *options.Options
 }
 
 func (fake *FakeOciImplementation) DownloadDocuments(arg1 options.Options, arg2 name.Digest) ([]*vex.VEX, error) {
 	fake.downloadDocumentsMutex.Lock()
 	ret, specificReturn := fake.downloadDocumentsReturnsOnCall[len(fake.downloadDocumentsArgsForCall)]
-	fake.downloadDocumentsArgsForCall = append(fake.downloadDocumentsArgsForCall, struct {
-		arg1 options.Options
-		arg2 name.Digest
-	}{arg1, arg2})
+	fake.downloadDocumentsArgsForCall = append(fake.downloadDocumentsArgsForCall, FakeOciImplementationDownloadDocumentsArgs{arg1, arg2})
 	stub := fake.DownloadDocumentsStub
 	fakeReturns := fake.downloadDocumentsReturns
 	fake.recordInvocation("DownloadDocuments", []interface{}{arg1, arg2})
@@ -104,7 +132,15 @@ func (fake *FakeOciImplementation) DownloadDocumentsArgsForCall(i int) (options.
 	fake.downloadDocumentsMutex.RLock()
 	defer fake.downloadDocumentsMutex.RUnlock()
 	argsForCall := fake.downloadDocumentsArgsForCall[i]
-	return argsForCall.arg1, argsForCall.arg2
+	return argsForCall.Arg1, argsForCall.Arg2
+}
+
+func (fake *FakeOciImplementation) DownloadDocumentsArgs() []FakeOciImplementationDownloadDocumentsArgs {
+	fake.downloadDocumentsMutex.RLock()
+	defer fake.downloadDocumentsMutex.RUnlock()
+	args := make([]FakeOciImplementationDownloadDocumentsArgs, len(fake.downloadDocumentsArgsForCall))
+	copy(args, fake.downloadDocumentsArgsForCall)
+	return args
 }
 
 func (fake *FakeOciImplementation) DownloadDocumentsReturns(result1 []*vex.VEX, result2 error) {
@@ -133,13 +169,80 @@ func (fake *FakeOciImplementation) DownloadDocumentsReturnsOnCall(i int, result1
 	}{result1, result2}
 }
 
+func (fake *FakeOciImplementation) DownloadEnvelopes(arg1 options.Options, arg2 name.Digest) ([]attestation.Envelope, error) {
+	fake.downloadEnvelopesMutex.Lock()
+	ret, specificReturn := fake.downloadEnvelopesReturnsOnCall[len(fake.downloadEnvelopesArgsForCall)]
+	fake.downloadEnvelopesArgsForCall = append(fake.downloadEnvelopesArgsForCall, FakeOciImplementationDownloadEnvelopesArgs{arg1, arg2})
+	stub := fake.DownloadEnvelopesStub
+	fakeReturns := fake.downloadEnvelopesReturns
+	fake.recordInvocation("DownloadEnvelopes", []interface{}{arg1, arg2})
+	fake.downloadEnvelopesMutex.Unlock()
+	if stub != nil {
+		return stub(arg1, arg2)
+	}
+	if specificReturn {
+		return ret.result1, ret.result2
+	}
+	return fakeReturns.result1, fakeReturns.result2
+}
+
+func (fake *FakeOciImplementation) DownloadEnvelopesCallCount() int {
+	fake.downloadEnvelopesMutex.RLock()
+	defer fake.downloadEnvelopesMutex.RUnlock()
+	return len(fake.downloadEnvelopesArgsForCall)
+}
+
+func (fake *FakeOciImplementation) DownloadEnvelopesCalls(stub func(options.Options, name.Digest) ([]attestation.Envelope, error)) {
+	fake.downloadEnvelopesMutex.Lock()
+	defer fake.downloadEnvelopesMutex.Unlock()
+	fake.DownloadEnvelopesStub = stub
+}
+
+func (fake *FakeOciImplementation) DownloadEnvelopesArgsForCall(i int) (options.Options, name.Digest) {
+	fake.downloadEnvelopesMutex.RLock()
+	defer fake.downloadEnvelopesMutex.RUnlock()
+	argsForCall := fake.downloadEnvelopesArgsForCall[i]
+	return argsForCall.Arg1, argsForCall.Arg2
+}
+
+func (fake *FakeOciImplementation) DownloadEnvelopesArgs() []FakeOciImplementationDownloadEnvelopesArgs {
+	fake.downloadEnvelopesMutex.RLock()
+	defer fake.downloadEnvelopesMutex.RUnlock()
+	args := make([]FakeOciImplementationDownloadEnvelopesArgs, len(fake.downloadEnvelopesArgsForCall))
+	copy(args, fake.downloadEnvelopesArgsForCall)
+	return args
+}
+
+func (fake *FakeOciImplementation) DownloadEnvelopesReturns(result1 []attestation.Envelope, result2 error) {
+	fake.downloadEnvelopesMutex.Lock()
+	defer fake.downloadEnvelopesMutex.Unlock()
+	fake.DownloadEnvelopesStub = nil
+	fake.downloadEnvelopesReturns = struct {
+		result1 []attestation.Envelope
+		result2 error
+	}{result1, result2}
+}
+
+func (fake *FakeOciImplementation) DownloadEnvelopesReturnsOnCall(i int, result1 []attestation.Envelope, result2 error) {
+	fake.downloadEnvelopesMutex.Lock()
+	defer fake.downloadEnvelopesMutex.Unlock()
+	fake.DownloadEnvelopesStub = nil
+	if fake.downloadEnvelopesReturnsOnCall == nil {
+		fake.downloadEnvelopesReturnsOnCall = make(map[int]struct {
+			result1 []attestation.Envelope
+			result2 error
+		})
+	}
+	fake.downloadEnvelopesReturnsOnCall[i] = struct {
+		result1 []attestation.Envelope
+		result2 error
+	}{result1, result2}
+}
+
 func (fake *FakeOciImplementation) PurlToReference(arg1 options.Options, arg2 *packageurl.PackageURL) (name.Reference, error) {
 	fake.purlToReferenceMutex.Lock()
 	ret, specificReturn := fake.purlToReferenceReturnsOnCall[len(fake.purlToReferenceArgsForCall)]
-	fake.purlToReferenceArgsForCall = append(fake.purlToReferenceArgsForCall, struct {
-		arg1 options.Options
-		arg2 *packageurl.PackageURL
-	}{arg1, arg2})
+	fake.purlToReferenceArgsForCall = append(fake.purlToReferenceArgsForCall, FakeOciImplementationPurlToReferenceArgs{arg1, arg2})
 	stub := fake.PurlToReferenceStub
 	fakeReturns := fake.purlToReferenceReturns
 	fake.recordInvocation("PurlToReference", []interface{}{arg1, arg2})
@@ -169,7 +272,15 @@ func (fake *FakeOciImplementation) PurlToReferenceArgsForCall(i int) (options.Op
 	fake.purlToReferenceMutex.RLock()
 	defer fake.purlToReferenceMutex.RUnlock()
 	argsForCall := fake.purlToReferenceArgsForCall[i]
-	return argsForCall.arg1, argsForCall.arg2
+	return argsForCall.Arg1, argsForCall.Arg2
+}
+
+func (fake *FakeOciImplementation) PurlToReferenceArgs() []FakeOciImplementationPurlToReferenceArgs {
+	fake.purlToReferenceMutex.RLock()
+	defer fake.purlToReferenceMutex.RUnlock()
+	args := make([]FakeOciImplementationPurlToReferenceArgs, len(fake.purlToReferenceArgsForCall))
+	copy(args, fake.purlToReferenceArgsForCall)
+	return args
 }
 
 func (fake *FakeOciImplementation) PurlToReferenceReturns(result1 name.Reference, result2 error) {
@@ -201,10 +312,7 @@ func (fake *FakeOciImplementation) PurlToReferenceReturnsOnCall(i int, result1 n
 func (fake *FakeOciImplementation) ResolveImageReference(arg1 options.Options, arg2 name.Reference) (name.Digest, error) {
 	fake.resolveImageReferenceMutex.Lock()
 	ret, specificReturn := fake.resolveImageReferenceReturnsOnCall[len(fake.resolveImageReferenceArgsForCall)]
-	fake.resolveImageReferenceArgsForCall = append(fake.resolveImageReferenceArgsForCall, struct {
-		arg1 options.Options
-		arg2 name.Reference
-	}{arg1, arg2})
+	fake.resolveImageReferenceArgsForCall = append(fake.resolveImageReferenceArgsForCall, FakeOciImplementationResolveImageReferenceArgs{arg1, arg2})
 	stub := fake.ResolveImageReferenceStub
 	fakeReturns := fake.resolveImageReferenceReturns
 	fake.recordInvocation("ResolveImageReference", []interface{}{arg1, arg2})
@@ -234,7 +342,15 @@ func (fake *FakeOciImplementation) ResolveImageReferenceArgsForCall(i int) (opti
 	fake.resolveImageReferenceMutex.RLock()
 	defer fake.resolveImageReferenceMutex.RUnlock()
 	argsForCall := fake.resolveImageReferenceArgsForCall[i]
-	return argsForCall.arg1, argsForCall.arg2
+	return argsForCall.Arg1, argsForCall.Arg2
+}
+
+func (fake *FakeOciImplementation) ResolveImageReferenceArgs() []FakeOciImplementationResolveImageReferenceArgs {
+	fake.resolveImageReferenceMutex.RLock()
+	defer fake.resolveImageReferenceMutex.RUnlock()
+	args := make([]FakeOciImplementationResolveImageReferenceArgs, len(fake.resolveImageReferenceArgsForCall))
+	copy(args, fake.resolveImageReferenceArgsForCall)
+	return args
 }
 
 func (fake *FakeOciImplementation) ResolveImageReferenceReturns(result1 name.Digest, result2 error) {
@@ -266,9 +382,7 @@ func (fake *FakeOciImplementation) ResolveImageReferenceReturnsOnCall(i int, res
 func (fake *FakeOciImplementation) VerifyOptions(arg1 *options.Options) error {
 	fake.verifyOptionsMutex.Lock()
 	ret, specificReturn := fake.verifyOptionsReturnsOnCall[len(fake.verifyOptionsArgsForCall)]
-	fake.verifyOptionsArgsForCall = append(fake.verifyOptionsArgsForCall, struct {
-		arg1 *options.Options
-	}{arg1})
+	fake.verifyOptionsArgsForCall = append(fake.verifyOptionsArgsForCall, FakeOciImplementationVerifyOptionsArgs{arg1})
 	stub := fake.VerifyOptionsStub
 	fakeReturns := fake.verifyOptionsReturns
 	fake.recordInvocation("VerifyOptions", []interface{}{arg1})
@@ -298,7 +412,15 @@ func (fake *FakeOciImplementation) VerifyOptionsArgsForCall(i int) *options.Opti
 	fake.verifyOptionsMutex.RLock()
 	defer fake.verifyOptionsMutex.RUnlock()
 	argsForCall := fake.verifyOptionsArgsForCall[i]
-	return argsForCall.arg1
+	return argsForCall.Arg1
+}
+
+func (fake *FakeOciImplementation) VerifyOptionsArgs() []FakeOciImplementationVerifyOptionsArgs {
+	fake.verifyOptionsMutex.RLock()
+	defer fake.verifyOptionsMutex.RUnlock()
+	args := make([]FakeOciImplementationVerifyOptionsArgs, len(fake.verifyOptionsArgsForCall))
+	copy(args, fake.verifyOptionsArgsForCall)
+	return args
 }
 
 func (fake *FakeOciImplementation) VerifyOptionsReturns(result1 error) {
@@ -334,9 +456,18 @@ func (fake *FakeOciImplementation) Invocations() map[string][][]interface{} {
 	return copiedInvocations
 }
 
+func (fake *FakeOciImplementation) CallOrder() []string {
+	fake.invocationsMutex.RLock()
+	defer fake.invocationsMutex.RUnlock()
+	order := make([]string, len(fake.callOrder))
+	copy(order, fake.callOrder)
+	return order
+}
+
 func (fake *FakeOciImplementation) recordInvocation(key string, args []interface{}) {
 	fake.invocationsMutex.Lock()
 	defer fake.invocationsMutex.Unlock()
+	fake.callOrder = append(fake.callOrder, key)
 	if fake.invocations == nil {
 		fake.invocations = map[string][][]interface{}{}
 	}

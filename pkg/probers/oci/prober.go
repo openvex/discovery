@@ -54,6 +54,7 @@ type ociImplementation interface {
 	PurlToReference(options.Options, *purl.PackageURL) (name.Reference, error)
 	ResolveImageReference(options.Options, name.Reference) (name.Digest, error)
 	DownloadDocuments(options.Options, name.Digest) ([]*vex.VEX, error)
+	DownloadEnvelopes(options.Options, name.Digest) ([]cattestation.Envelope, error)
 }
 
 type defaultImplementation struct{}
@@ -165,6 +166,25 @@ func (prober *Prober) FindDocumentsFromSubject(opts options.Options, subject cat
 		return nil, fmt.Errorf("downloading documents from registry for %s: %w", image, err)
 	}
 	return docs, nil
+}
+
+// FindEnvelopesFromSubject searches for the OpenVEX attestations attached to
+// an image already resolved with ResolvePurl.
+func (prober *Prober) FindEnvelopesFromSubject(opts options.Options, subject cattestation.Subject) ([]cattestation.Envelope, error) {
+	if err := prober.impl.VerifyOptions(&prober.Options); err != nil {
+		return nil, fmt.Errorf("verifying options: %w", err)
+	}
+
+	image, err := subjectToImage(subject)
+	if err != nil {
+		return nil, err
+	}
+
+	envs, err := prober.impl.DownloadEnvelopes(prober.Options, image)
+	if err != nil {
+		return nil, fmt.Errorf("downloading attestations from registry for %s: %w", image, err)
+	}
+	return envs, nil
 }
 
 // subjectToImage returns the digest reference of the image a subject
@@ -362,6 +382,16 @@ func (di *defaultImplementation) DownloadDocuments(opts options.Options, image n
 		return nil, err
 	}
 	return attestations.FetchAll(opts, repos)
+}
+
+// DownloadEnvelopes retrieves the OpenVEX attestations of an image from the
+// registry
+func (di *defaultImplementation) DownloadEnvelopes(opts options.Options, image name.Digest) ([]cattestation.Envelope, error) {
+	repos, err := attestationRepositories(opts, image)
+	if err != nil {
+		return nil, err
+	}
+	return attestations.FetchAllEnvelopes(opts, repos)
 }
 
 // VerifyOptions checks the options and returns an error if there is something wrong

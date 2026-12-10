@@ -96,6 +96,8 @@ const (
 	otherRepoDocID = "https://openvex.dev/docs/example/vex-discovery-test-2"
 
 	testRepository = "fs:testdata/repo"
+
+	wolfiName = "wolfi-base"
 )
 
 func documentIDs(docs []*vex.VEX) []string {
@@ -289,7 +291,7 @@ func TestProbeSubject(t *testing.T) {
 	require.NoError(t, agent.AddRepositoryFromString(testRepository))
 
 	docs, err := agent.ProbeSubject(&intoto.ResourceDescriptor{
-		Name:   "wolfi-base",
+		Name:   wolfiName,
 		Digest: map[string]string{sha256Algo: wolfiDigest},
 	})
 	require.NoError(t, err)
@@ -297,7 +299,7 @@ func TestProbeSubject(t *testing.T) {
 
 	_, err = agent.ProbeSubject(nil)
 	require.Error(t, err)
-	_, err = agent.ProbeSubject(&intoto.ResourceDescriptor{Name: "wolfi-base"})
+	_, err = agent.ProbeSubject(&intoto.ResourceDescriptor{Name: wolfiName})
 	require.Error(t, err)
 }
 
@@ -351,4 +353,170 @@ func TestProbePurlRepositories(t *testing.T) {
 			require.ElementsMatch(t, tc.docIDs, documentIDs(docs))
 		})
 	}
+}
+
+// fakeVexProbe is a probe that can only look for documents from a package url
+type fakeVexProbe struct {
+	discovery.VexProbe
+}
+
+// fakeEnvelopeProbe is a probe that can also return attestation envelopes
+type fakeEnvelopeProbe struct {
+	fakeSubjectProbe
+}
+
+func (*fakeEnvelopeProbe) FindEnvelopesFromSubject(options.Options, attestation.Subject) ([]attestation.Envelope, error) {
+	return nil, nil
+}
+
+// namedEnvelope is an envelope that can be told apart in a list
+type namedEnvelope struct {
+	attestation.Envelope
+	name string
+}
+
+func TestProbePurlEnvelopes(t *testing.T) {
+	t.Parallel()
+	syntErr := fmt.Errorf("synthetic error")
+	subject := &intoto.ResourceDescriptor{Digest: map[string]string{sha256Algo: wolfiDigest}}
+	fromProbe := &namedEnvelope{name: "probe"}
+	fromRepos := &namedEnvelope{name: "repositories"}
+
+	for _, tc := range []struct {
+		name     string
+		probe    discovery.VexProbe
+		prepare  func(*discoveryfakes.FakeAgentImplementation)
+		expected []attestation.Envelope
+		resolves bool
+		mustErr  bool
+	}{
+		{
+			name:     "envelopes from the probe and the repositories",
+			probe:    &fakeEnvelopeProbe{},
+			expected: []attestation.Envelope{fromProbe, fromRepos},
+			resolves: true,
+		},
+		{
+			name:     "probe that returns no envelopes",
+			probe:    &fakeSubjectProbe{},
+			expected: []attestation.Envelope{fromRepos},
+			resolves: true,
+		},
+		{
+			name:     "probe that cannot resolve the purl",
+			probe:    &fakeVexProbe{},
+			expected: []attestation.Envelope{},
+		},
+		{
+			name:  "ResolvePurl fails",
+			probe: &fakeEnvelopeProbe{},
+			prepare: func(impl *discoveryfakes.FakeAgentImplementation) {
+				impl.ResolvePurlReturns(nil, syntErr)
+			},
+			mustErr: true,
+		},
+		{
+			name:  "FindEnvelopesFromSubject fails",
+			probe: &fakeEnvelopeProbe{},
+			prepare: func(impl *discoveryfakes.FakeAgentImplementation) {
+				impl.FindEnvelopesFromSubjectReturns(nil, syntErr)
+			},
+			mustErr: true,
+		},
+		{
+			name:  "FindEnvelopesInRepositories fails",
+			probe: &fakeEnvelopeProbe{},
+			prepare: func(impl *discoveryfakes.FakeAgentImplementation) {
+				impl.FindEnvelopesInRepositoriesReturns(nil, syntErr)
+			},
+			mustErr: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			impl := &discoveryfakes.FakeAgentImplementation{}
+			impl.ParsePurlReturns(&packageurl.PackageURL{}, nil)
+			impl.GetPackageProbeReturns(tc.probe, nil)
+			impl.ResolvePurlReturns(subject, nil)
+			impl.FindEnvelopesFromSubjectReturns([]attestation.Envelope{fromProbe}, nil)
+			impl.FindEnvelopesInRepositoriesReturns([]attestation.Envelope{fromRepos}, nil)
+			if tc.prepare != nil {
+				tc.prepare(impl)
+			}
+			agent := discovery.NewAgent()
+			agent.SetImplementation(impl)
+
+			envs, err := agent.ProbePurlEnvelopes(wolfiPurl)
+			if tc.mustErr {
+				require.Error(t, err)
+				require.Zero(t, impl.VerifyEnvelopesCallCount())
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.expected, envs)
+
+			// No documents are read to get the envelopes
+			require.Zero(t, impl.FindDocumentsFromPurlCallCount())
+			require.Zero(t, impl.FindDocumentsFromSubjectCallCount())
+			require.Zero(t, impl.FindDocumentsInRepositoriesCallCount())
+
+			if !tc.resolves {
+				require.Zero(t, impl.ResolvePurlCallCount())
+				require.Zero(t, impl.VerifyEnvelopesCallCount())
+				return
+			}
+
+			// The package url is resolved once and all the envelopes found
+			// are verified before returning them.
+			require.Equal(t, 1, impl.ResolvePurlCallCount())
+			_, _, reposSubject := impl.FindEnvelopesInRepositoriesArgsForCall(0)
+			require.Same(t, subject, reposSubject)
+			require.Equal(t, 1, impl.VerifyEnvelopesCallCount())
+			_, verified := impl.VerifyEnvelopesArgsForCall(0)
+			require.Equal(t, tc.expected, verified)
+		})
+	}
+}
+
+func TestProbeDigestEnvelopes(t *testing.T) {
+	t.Parallel()
+	agent := discovery.NewAgent()
+	require.NoError(t, agent.AddRepositoryFromString(testRepository))
+	// The same repository twice: envelopes are not deduplicated
+	require.NoError(t, agent.AddRepositoryFromString(testRepository))
+
+	envs, err := agent.ProbeDigestEnvelopes(sha256Algo, wolfiDigest)
+	require.NoError(t, err)
+	require.Len(t, envs, 2)
+	for _, env := range envs {
+		doc, ok := env.GetStatement().GetPredicate().GetParsed().(*vex.VEX)
+		require.True(t, ok)
+		require.Equal(t, wolfiRepoDocID, doc.ID)
+		// The attestations of the test repository are not signed
+		require.Nil(t, env.GetVerification())
+	}
+
+	// The documents of the same digest, for comparison, are deduplicated
+	docs, err := agent.ProbeDigest(sha256Algo, wolfiDigest)
+	require.NoError(t, err)
+	require.Len(t, docs, 1)
+
+	// Nothing found is an empty list
+	envs, err = agent.ProbeDigestEnvelopes(sha256Algo, "2222222222222222222222222222222222222222222222222222222222222222")
+	require.NoError(t, err)
+	require.NotNil(t, envs)
+	require.Empty(t, envs)
+
+	envs, err = discovery.NewAgent().ProbeDigestEnvelopes(sha256Algo, wolfiDigest)
+	require.NoError(t, err)
+	require.Empty(t, envs)
+
+	_, err = agent.ProbeDigestEnvelopes("", wolfiDigest)
+	require.Error(t, err)
+	_, err = agent.ProbeDigestEnvelopes(sha256Algo, "")
+	require.Error(t, err)
+	_, err = agent.ProbeSubjectEnvelopes(nil)
+	require.Error(t, err)
+	_, err = agent.ProbeSubjectEnvelopes(&intoto.ResourceDescriptor{Name: wolfiName})
+	require.Error(t, err)
 }

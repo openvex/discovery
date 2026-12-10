@@ -4,7 +4,9 @@
 package oci
 
 import (
+	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/google/go-containerregistry/pkg/name"
@@ -308,4 +310,46 @@ func TestFindDocumentsFromSubject(t *testing.T) {
 			require.Error(t, err)
 		})
 	}
+}
+
+func TestFindEnvelopesFromSubject(t *testing.T) {
+	synthErr := errors.New("synthetic error")
+	subject := &intoto.ResourceDescriptor{
+		Name:   wolfiRepo,
+		Digest: map[string]string{sha256Algo: strings.Repeat("0", 64)},
+	}
+	env := &struct{ cattestation.Envelope }{}
+
+	// The envelopes are those attached to the image of the subject
+	impl := &ocifakes.FakeOciImplementation{}
+	impl.DownloadEnvelopesReturns([]cattestation.Envelope{env}, nil)
+	prober := New()
+	prober.impl = impl
+
+	envs, err := prober.FindEnvelopesFromSubject(options.Default, subject)
+	require.NoError(t, err)
+	require.Equal(t, []cattestation.Envelope{env}, envs)
+	_, image := impl.DownloadEnvelopesArgsForCall(0)
+	require.Equal(t, wolfiRepo+"@sha256:"+strings.Repeat("0", 64), image.String())
+	require.Zero(t, impl.DownloadDocumentsCallCount())
+
+	// Errors are returned
+	impl.DownloadEnvelopesReturns(nil, synthErr)
+	_, err = prober.FindEnvelopesFromSubject(options.Default, subject)
+	require.ErrorIs(t, err, synthErr)
+
+	impl.VerifyOptionsReturns(synthErr)
+	_, err = prober.FindEnvelopesFromSubject(options.Default, subject)
+	require.ErrorIs(t, err, synthErr)
+
+	// As are subjects that do not describe an image
+	_, err = New().FindEnvelopesFromSubject(options.Default, nil)
+	require.Error(t, err)
+	_, err = New().FindEnvelopesFromSubject(options.Default, &intoto.ResourceDescriptor{Name: wolfiRepo})
+	require.Error(t, err)
+
+	// The prober can be used by the agent to return envelopes
+	var _ interface {
+		FindEnvelopesFromSubject(options.Options, cattestation.Subject) ([]cattestation.Envelope, error)
+	} = New()
 }
