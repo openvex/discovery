@@ -4,6 +4,7 @@
 package attestations
 
 import (
+	"errors"
 	"testing"
 
 	intoto "github.com/in-toto/attestation/go/v1"
@@ -116,4 +117,63 @@ func TestDeduplicate(t *testing.T) {
 
 	require.Equal(t, []*vex.VEX{doc1, doc2}, Deduplicate([]*vex.VEX{doc1, doc2, nil, doc1Copy, doc2}))
 	require.Empty(t, Deduplicate(nil))
+}
+
+func TestFetchEnvelopes(t *testing.T) {
+	t.Parallel()
+	repos := []cattestation.Repository{testRepository(t)}
+
+	// Only the OpenVEX attestations of the subject come back, as envelopes
+	envs, err := FetchEnvelopesBySubject(options.Default, repos, &intoto.ResourceDescriptor{
+		Digest: map[string]string{sha256Algo: wolfiDigest},
+	})
+	require.NoError(t, err)
+	require.Len(t, envs, 1)
+	require.Contains(t, PredicateTypes, envs[0].GetStatement().GetPredicateType())
+	require.Equal(t, []string{wolfiDocID}, documentIDs(Documents(options.Default, envs)))
+
+	_, err = FetchEnvelopesBySubject(options.Default, repos, nil)
+	require.Error(t, err)
+
+	// All the OpenVEX attestations, whatever their subject
+	envs, err = FetchAllEnvelopes(options.Default, repos)
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{wolfiDocID, otherDocID}, documentIDs(Documents(options.Default, envs)))
+
+	envs, err = FetchAllEnvelopes(options.Default, nil)
+	require.NoError(t, err)
+	require.Empty(t, envs)
+}
+
+// verifiedEnvelope is an envelope that records if it was verified
+type verifiedEnvelope struct {
+	cattestation.Envelope
+	err   error
+	calls int
+}
+
+func (ve *verifiedEnvelope) Verify(...any) error {
+	ve.calls++
+	return ve.err
+}
+
+func TestVerify(t *testing.T) {
+	t.Parallel()
+	good := &verifiedEnvelope{}
+	bad := &verifiedEnvelope{err: errors.New("signature does not verify")}
+	envs := []cattestation.Envelope{good, nil, bad}
+
+	// Every envelope is verified and those that fail stay in the list
+	Verify(options.Default, envs)
+	require.Equal(t, 1, good.calls)
+	require.Equal(t, 1, bad.calls)
+	require.Equal(t, []cattestation.Envelope{good, nil, bad}, envs)
+
+	// The unsigned attestations of the test repository have no verification
+	unsigned, err := FetchAllEnvelopes(options.Default, []cattestation.Repository{testRepository(t)})
+	require.NoError(t, err)
+	Verify(options.Options{}, unsigned)
+	for _, env := range unsigned {
+		require.Nil(t, env.GetVerification())
+	}
 }

@@ -167,4 +167,90 @@ func (agent *Agent) ProbeDigest(algorithm, value string) ([]*vex.VEX, error) {
 	})
 }
 
+// ProbePurlEnvelopes works as ProbePurl but returns the OpenVEX attestations
+// found, not the documents in them.
+//
+// The signatures of the envelopes are verified before they are returned. All
+// the attestations found are returned, including those that are not signed
+// or do not verify: check the verification of each envelope to know if it
+// verified and which identities signed it. The envelopes are not
+// deduplicated.
+//
+// The attestations come from the repositories added to the agent and from
+// the probe of the purl type when it is an EnvelopeProbe. A probe that
+// cannot resolve the package URL to a digest yields no envelopes.
+func (agent *Agent) ProbePurlEnvelopes(purlString string) ([]attestation.Envelope, error) {
+	p, err := agent.impl.ParsePurl(purlString)
+	if err != nil {
+		return nil, fmt.Errorf("parsing purl: %w", err)
+	}
+
+	pkgProbe, err := agent.impl.GetPackageProbe(agent.Options, p)
+	if err != nil {
+		return nil, fmt.Errorf("getting package probe for purl type %s: %w", p.Type, err)
+	}
+
+	subjectProbe, ok := pkgProbe.(SubjectProbe)
+	if !ok {
+		return []attestation.Envelope{}, nil
+	}
+
+	subject, err := agent.impl.ResolvePurl(agent.Options, subjectProbe, p)
+	if err != nil {
+		return nil, fmt.Errorf("fetching attestations: %w", err)
+	}
+
+	var probeEnvs []attestation.Envelope
+	if envelopeProbe, ok := pkgProbe.(EnvelopeProbe); ok {
+		probeEnvs, err = agent.impl.FindEnvelopesFromSubject(agent.Options, envelopeProbe, subject)
+		if err != nil {
+			return nil, fmt.Errorf("fetching attestations: %w", err)
+		}
+	}
+
+	repoEnvs, err := agent.impl.FindEnvelopesInRepositories(agent.Options, agent.repositories, subject)
+	if err != nil {
+		return nil, fmt.Errorf("fetching attestations: %w", err)
+	}
+
+	envs := make([]attestation.Envelope, 0, len(probeEnvs)+len(repoEnvs))
+	envs = append(envs, probeEnvs...)
+	envs = append(envs, repoEnvs...)
+
+	agent.impl.VerifyEnvelopes(agent.Options, envs)
+	return envs, nil
+}
+
+// ProbeSubjectEnvelopes works as ProbeSubject but returns the OpenVEX
+// attestations found, not the documents in them. See ProbePurlEnvelopes for
+// the details about the envelopes returned.
+func (agent *Agent) ProbeSubjectEnvelopes(subject attestation.Subject) ([]attestation.Envelope, error) {
+	if subject == nil || len(subject.GetDigest()) == 0 {
+		return nil, errors.New("subject has no digests")
+	}
+
+	envs, err := agent.impl.FindEnvelopesInRepositories(agent.Options, agent.repositories, subject)
+	if err != nil {
+		return nil, fmt.Errorf("fetching attestations: %w", err)
+	}
+	if envs == nil {
+		envs = []attestation.Envelope{}
+	}
+
+	agent.impl.VerifyEnvelopes(agent.Options, envs)
+	return envs, nil
+}
+
+// ProbeDigestEnvelopes works as ProbeDigest but returns the OpenVEX
+// attestations found, not the documents in them. See ProbePurlEnvelopes for
+// the details about the envelopes returned.
+func (agent *Agent) ProbeDigestEnvelopes(algorithm, value string) ([]attestation.Envelope, error) {
+	if algorithm == "" || value == "" {
+		return nil, errors.New("digest algorithm and value are required")
+	}
+	return agent.ProbeSubjectEnvelopes(&intoto.ResourceDescriptor{
+		Digest: map[string]string{algorithm: value},
+	})
+}
+
 // TODO(puerco): ProbeSBOM

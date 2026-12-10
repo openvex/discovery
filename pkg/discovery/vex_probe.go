@@ -34,3 +34,14 @@ type SubjectProbe interface {
 	ResolvePurl(options.Options, purl.PackageURL) (attestation.Subject, error)
 	FindDocumentsFromSubject(options.Options, attestation.Subject) ([]*vex.VEX, error)
 }
+
+// EnvelopeProbe is a SubjectProbe that can return the attestations where it
+// finds the documents about a subject, not only the documents.
+//
+// The agent uses it to return attestation envelopes, which carry the data
+// about their signatures. A probe that does not implement it contributes
+// nothing to the methods of the agent that return envelopes.
+type EnvelopeProbe interface {
+	SubjectProbe
+	FindEnvelopesFromSubject(options.Options, attestation.Subject) ([]attestation.Envelope, error)
+}

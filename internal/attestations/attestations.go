@@ -39,6 +39,17 @@ func Context(opts options.Options) context.Context {
 // repositories. The repositories are expected to hold the attestations of a
 // single artifact, they are not filtered by subject.
 func FetchAll(opts options.Options, repos []cattestation.Repository) ([]*vex.VEX, error) {
+	envs, err := FetchAllEnvelopes(opts, repos)
+	if err != nil {
+		return nil, err
+	}
+	return Documents(opts, envs), nil
+}
+
+// FetchAllEnvelopes returns all the OpenVEX attestations of a list of
+// repositories. The repositories are expected to hold the attestations of a
+// single artifact, they are not filtered by subject.
+func FetchAllEnvelopes(opts options.Options, repos []cattestation.Repository) ([]cattestation.Envelope, error) {
 	agent, err := newAgent(repos)
 	if agent == nil || err != nil {
 		return nil, err
@@ -48,12 +59,22 @@ func FetchAll(opts options.Options, repos []cattestation.Repository) ([]*vex.VEX
 	if err != nil {
 		return nil, fmt.Errorf("fetching attestations: %w", err)
 	}
-	return documents(opts, envs), nil
+	return envs, nil
 }
 
 // FetchBySubject returns the OpenVEX documents attested about a subject in a
 // list of repositories.
 func FetchBySubject(opts options.Options, repos []cattestation.Repository, subject cattestation.Subject) ([]*vex.VEX, error) {
+	envs, err := FetchEnvelopesBySubject(opts, repos, subject)
+	if err != nil {
+		return nil, err
+	}
+	return Documents(opts, envs), nil
+}
+
+// FetchEnvelopesBySubject returns the OpenVEX attestations about a subject
+// in a list of repositories.
+func FetchEnvelopesBySubject(opts options.Options, repos []cattestation.Repository, subject cattestation.Subject) ([]cattestation.Envelope, error) {
 	if subject == nil || len(subject.GetDigest()) == 0 {
 		return nil, errors.New("subject has no digests to look for")
 	}
@@ -75,7 +96,25 @@ func FetchBySubject(opts options.Options, repos []cattestation.Repository, subje
 	if err != nil {
 		return nil, fmt.Errorf("fetching attestations: %w", err)
 	}
-	return documents(opts, envs), nil
+	return envs, nil
+}
+
+// Verify verifies the signatures of a list of envelopes. An envelope that
+// does not verify stays in the list: after the call, the verification of
+// each envelope tells if it verified and the identities that signed it. An
+// unsigned envelope has no verification.
+func Verify(opts options.Options, envs []cattestation.Envelope) {
+	ctx := Context(opts)
+	for i, env := range envs {
+		if env == nil {
+			continue
+		}
+		if err := env.Verify(); err != nil && opts.Logger != nil {
+			opts.Logger.DebugContext(
+				ctx, fmt.Sprintf("openvex attestation #%d did not verify: %v", i, err),
+			)
+		}
+	}
 }
 
 // Deduplicate returns the list of documents without those that are repeated,
@@ -118,9 +157,9 @@ func newAgent(repos []cattestation.Repository) (*collector.Agent, error) {
 	return agent, nil
 }
 
-// documents extracts the OpenVEX documents from a list of envelopes. The
+// Documents extracts the OpenVEX documents from a list of envelopes. The
 // envelopes that cannot be parsed are ignored.
-func documents(opts options.Options, envs []cattestation.Envelope) []*vex.VEX {
+func Documents(opts options.Options, envs []cattestation.Envelope) []*vex.VEX {
 	ctx := Context(opts)
 	if opts.Logger != nil {
 		opts.Logger.DebugContext(ctx, fmt.Sprintf("found %d OpenVEX attestations", len(envs)))

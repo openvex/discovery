@@ -26,6 +26,9 @@ type agentImplementation interface {
 	ResolvePurl(options.Options, SubjectProbe, *purl.PackageURL) (attestation.Subject, error)
 	FindDocumentsFromSubject(options.Options, SubjectProbe, attestation.Subject) ([]*vex.VEX, error)
 	FindDocumentsInRepositories(options.Options, []attestation.Repository, attestation.Subject) ([]*vex.VEX, error)
+	FindEnvelopesFromSubject(options.Options, EnvelopeProbe, attestation.Subject) ([]attestation.Envelope, error)
+	FindEnvelopesInRepositories(options.Options, []attestation.Repository, attestation.Subject) ([]attestation.Envelope, error)
+	VerifyEnvelopes(options.Options, []attestation.Envelope)
 	RepositoryFromString(string) (attestation.Repository, error)
 }
 
@@ -89,6 +92,31 @@ func (pi *defaultAgentImplementation) FindDocumentsInRepositories(opts options.O
 		return nil, fmt.Errorf("looking for documents in repositories: %w", err)
 	}
 	return docs, nil
+}
+
+// FindEnvelopesFromSubject looks for attestations about a subject in the
+// locations a probe knows about.
+func (pi *defaultAgentImplementation) FindEnvelopesFromSubject(opts options.Options, pkgProbe EnvelopeProbe, subject attestation.Subject) ([]attestation.Envelope, error) {
+	envs, err := pkgProbe.FindEnvelopesFromSubject(opts, subject)
+	if err != nil {
+		return nil, fmt.Errorf("looking for attestations: %w", err)
+	}
+	return envs, nil
+}
+
+// FindEnvelopesInRepositories looks for the OpenVEX attestations about a
+// subject in a list of attestation repositories.
+func (pi *defaultAgentImplementation) FindEnvelopesInRepositories(opts options.Options, repos []attestation.Repository, subject attestation.Subject) ([]attestation.Envelope, error) {
+	envs, err := attestations.FetchEnvelopesBySubject(opts, repos, subject)
+	if err != nil {
+		return nil, fmt.Errorf("looking for attestations in repositories: %w", err)
+	}
+	return envs, nil
+}
+
+// VerifyEnvelopes verifies the signatures of a list of envelopes.
+func (pi *defaultAgentImplementation) VerifyEnvelopes(opts options.Options, envs []attestation.Envelope) {
+	attestations.Verify(opts, envs)
 }
 
 var (

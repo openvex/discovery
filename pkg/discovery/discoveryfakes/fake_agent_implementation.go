@@ -45,6 +45,28 @@ type FakeAgentImplementation struct {
 		result1 []*vex.VEX
 		result2 error
 	}
+	FindEnvelopesFromSubjectStub        func(options.Options, discovery.EnvelopeProbe, attestation.Subject) ([]attestation.Envelope, error)
+	findEnvelopesFromSubjectMutex       sync.RWMutex
+	findEnvelopesFromSubjectArgsForCall []FakeAgentImplementationFindEnvelopesFromSubjectArgs
+	findEnvelopesFromSubjectReturns     struct {
+		result1 []attestation.Envelope
+		result2 error
+	}
+	findEnvelopesFromSubjectReturnsOnCall map[int]struct {
+		result1 []attestation.Envelope
+		result2 error
+	}
+	FindEnvelopesInRepositoriesStub        func(options.Options, []attestation.Repository, attestation.Subject) ([]attestation.Envelope, error)
+	findEnvelopesInRepositoriesMutex       sync.RWMutex
+	findEnvelopesInRepositoriesArgsForCall []FakeAgentImplementationFindEnvelopesInRepositoriesArgs
+	findEnvelopesInRepositoriesReturns     struct {
+		result1 []attestation.Envelope
+		result2 error
+	}
+	findEnvelopesInRepositoriesReturnsOnCall map[int]struct {
+		result1 []attestation.Envelope
+		result2 error
+	}
 	GetPackageProbeStub        func(options.Options, *packageurl.PackageURL) (discovery.VexProbe, error)
 	getPackageProbeMutex       sync.RWMutex
 	getPackageProbeArgsForCall []FakeAgentImplementationGetPackageProbeArgs
@@ -89,9 +111,12 @@ type FakeAgentImplementation struct {
 		result1 attestation.Subject
 		result2 error
 	}
-	invocations      map[string][][]interface{}
-	callOrder        []string
-	invocationsMutex sync.RWMutex
+	VerifyEnvelopesStub        func(options.Options, []attestation.Envelope)
+	verifyEnvelopesMutex       sync.RWMutex
+	verifyEnvelopesArgsForCall []FakeAgentImplementationVerifyEnvelopesArgs
+	invocations                map[string][][]interface{}
+	callOrder                  []string
+	invocationsMutex           sync.RWMutex
 }
 
 // FakeAgentImplementationFindDocumentsFromPurlArgs holds the arguments of one call to FindDocumentsFromPurl.
@@ -110,6 +135,20 @@ type FakeAgentImplementationFindDocumentsFromSubjectArgs struct {
 
 // FakeAgentImplementationFindDocumentsInRepositoriesArgs holds the arguments of one call to FindDocumentsInRepositories.
 type FakeAgentImplementationFindDocumentsInRepositoriesArgs struct {
+	Arg1 options.Options
+	Arg2 []attestation.Repository
+	Arg3 attestation.Subject
+}
+
+// FakeAgentImplementationFindEnvelopesFromSubjectArgs holds the arguments of one call to FindEnvelopesFromSubject.
+type FakeAgentImplementationFindEnvelopesFromSubjectArgs struct {
+	Arg1 options.Options
+	Arg2 discovery.EnvelopeProbe
+	Arg3 attestation.Subject
+}
+
+// FakeAgentImplementationFindEnvelopesInRepositoriesArgs holds the arguments of one call to FindEnvelopesInRepositories.
+type FakeAgentImplementationFindEnvelopesInRepositoriesArgs struct {
 	Arg1 options.Options
 	Arg2 []attestation.Repository
 	Arg3 attestation.Subject
@@ -136,6 +175,12 @@ type FakeAgentImplementationResolvePurlArgs struct {
 	Arg1 options.Options
 	Arg2 discovery.SubjectProbe
 	Arg3 *packageurl.PackageURL
+}
+
+// FakeAgentImplementationVerifyEnvelopesArgs holds the arguments of one call to VerifyEnvelopes.
+type FakeAgentImplementationVerifyEnvelopesArgs struct {
+	Arg1 options.Options
+	Arg2 []attestation.Envelope
 }
 
 func (fake *FakeAgentImplementation) FindDocumentsFromPurl(arg1 options.Options, arg2 discovery.VexProbe, arg3 *packageurl.PackageURL) ([]*vex.VEX, error) {
@@ -349,6 +394,151 @@ func (fake *FakeAgentImplementation) FindDocumentsInRepositoriesReturnsOnCall(i 
 	}
 	fake.findDocumentsInRepositoriesReturnsOnCall[i] = struct {
 		result1 []*vex.VEX
+		result2 error
+	}{result1, result2}
+}
+
+func (fake *FakeAgentImplementation) FindEnvelopesFromSubject(arg1 options.Options, arg2 discovery.EnvelopeProbe, arg3 attestation.Subject) ([]attestation.Envelope, error) {
+	fake.findEnvelopesFromSubjectMutex.Lock()
+	ret, specificReturn := fake.findEnvelopesFromSubjectReturnsOnCall[len(fake.findEnvelopesFromSubjectArgsForCall)]
+	fake.findEnvelopesFromSubjectArgsForCall = append(fake.findEnvelopesFromSubjectArgsForCall, FakeAgentImplementationFindEnvelopesFromSubjectArgs{arg1, arg2, arg3})
+	stub := fake.FindEnvelopesFromSubjectStub
+	fakeReturns := fake.findEnvelopesFromSubjectReturns
+	fake.recordInvocation("FindEnvelopesFromSubject", []interface{}{arg1, arg2, arg3})
+	fake.findEnvelopesFromSubjectMutex.Unlock()
+	if stub != nil {
+		return stub(arg1, arg2, arg3)
+	}
+	if specificReturn {
+		return ret.result1, ret.result2
+	}
+	return fakeReturns.result1, fakeReturns.result2
+}
+
+func (fake *FakeAgentImplementation) FindEnvelopesFromSubjectCallCount() int {
+	fake.findEnvelopesFromSubjectMutex.RLock()
+	defer fake.findEnvelopesFromSubjectMutex.RUnlock()
+	return len(fake.findEnvelopesFromSubjectArgsForCall)
+}
+
+func (fake *FakeAgentImplementation) FindEnvelopesFromSubjectCalls(stub func(options.Options, discovery.EnvelopeProbe, attestation.Subject) ([]attestation.Envelope, error)) {
+	fake.findEnvelopesFromSubjectMutex.Lock()
+	defer fake.findEnvelopesFromSubjectMutex.Unlock()
+	fake.FindEnvelopesFromSubjectStub = stub
+}
+
+func (fake *FakeAgentImplementation) FindEnvelopesFromSubjectArgsForCall(i int) (options.Options, discovery.EnvelopeProbe, attestation.Subject) {
+	fake.findEnvelopesFromSubjectMutex.RLock()
+	defer fake.findEnvelopesFromSubjectMutex.RUnlock()
+	argsForCall := fake.findEnvelopesFromSubjectArgsForCall[i]
+	return argsForCall.Arg1, argsForCall.Arg2, argsForCall.Arg3
+}
+
+func (fake *FakeAgentImplementation) FindEnvelopesFromSubjectArgs() []FakeAgentImplementationFindEnvelopesFromSubjectArgs {
+	fake.findEnvelopesFromSubjectMutex.RLock()
+	defer fake.findEnvelopesFromSubjectMutex.RUnlock()
+	args := make([]FakeAgentImplementationFindEnvelopesFromSubjectArgs, len(fake.findEnvelopesFromSubjectArgsForCall))
+	copy(args, fake.findEnvelopesFromSubjectArgsForCall)
+	return args
+}
+
+func (fake *FakeAgentImplementation) FindEnvelopesFromSubjectReturns(result1 []attestation.Envelope, result2 error) {
+	fake.findEnvelopesFromSubjectMutex.Lock()
+	defer fake.findEnvelopesFromSubjectMutex.Unlock()
+	fake.FindEnvelopesFromSubjectStub = nil
+	fake.findEnvelopesFromSubjectReturns = struct {
+		result1 []attestation.Envelope
+		result2 error
+	}{result1, result2}
+}
+
+func (fake *FakeAgentImplementation) FindEnvelopesFromSubjectReturnsOnCall(i int, result1 []attestation.Envelope, result2 error) {
+	fake.findEnvelopesFromSubjectMutex.Lock()
+	defer fake.findEnvelopesFromSubjectMutex.Unlock()
+	fake.FindEnvelopesFromSubjectStub = nil
+	if fake.findEnvelopesFromSubjectReturnsOnCall == nil {
+		fake.findEnvelopesFromSubjectReturnsOnCall = make(map[int]struct {
+			result1 []attestation.Envelope
+			result2 error
+		})
+	}
+	fake.findEnvelopesFromSubjectReturnsOnCall[i] = struct {
+		result1 []attestation.Envelope
+		result2 error
+	}{result1, result2}
+}
+
+func (fake *FakeAgentImplementation) FindEnvelopesInRepositories(arg1 options.Options, arg2 []attestation.Repository, arg3 attestation.Subject) ([]attestation.Envelope, error) {
+	var arg2Copy []attestation.Repository
+	if arg2 != nil {
+		arg2Copy = make([]attestation.Repository, len(arg2))
+		copy(arg2Copy, arg2)
+	}
+	fake.findEnvelopesInRepositoriesMutex.Lock()
+	ret, specificReturn := fake.findEnvelopesInRepositoriesReturnsOnCall[len(fake.findEnvelopesInRepositoriesArgsForCall)]
+	fake.findEnvelopesInRepositoriesArgsForCall = append(fake.findEnvelopesInRepositoriesArgsForCall, FakeAgentImplementationFindEnvelopesInRepositoriesArgs{arg1, arg2Copy, arg3})
+	stub := fake.FindEnvelopesInRepositoriesStub
+	fakeReturns := fake.findEnvelopesInRepositoriesReturns
+	fake.recordInvocation("FindEnvelopesInRepositories", []interface{}{arg1, arg2Copy, arg3})
+	fake.findEnvelopesInRepositoriesMutex.Unlock()
+	if stub != nil {
+		return stub(arg1, arg2, arg3)
+	}
+	if specificReturn {
+		return ret.result1, ret.result2
+	}
+	return fakeReturns.result1, fakeReturns.result2
+}
+
+func (fake *FakeAgentImplementation) FindEnvelopesInRepositoriesCallCount() int {
+	fake.findEnvelopesInRepositoriesMutex.RLock()
+	defer fake.findEnvelopesInRepositoriesMutex.RUnlock()
+	return len(fake.findEnvelopesInRepositoriesArgsForCall)
+}
+
+func (fake *FakeAgentImplementation) FindEnvelopesInRepositoriesCalls(stub func(options.Options, []attestation.Repository, attestation.Subject) ([]attestation.Envelope, error)) {
+	fake.findEnvelopesInRepositoriesMutex.Lock()
+	defer fake.findEnvelopesInRepositoriesMutex.Unlock()
+	fake.FindEnvelopesInRepositoriesStub = stub
+}
+
+func (fake *FakeAgentImplementation) FindEnvelopesInRepositoriesArgsForCall(i int) (options.Options, []attestation.Repository, attestation.Subject) {
+	fake.findEnvelopesInRepositoriesMutex.RLock()
+	defer fake.findEnvelopesInRepositoriesMutex.RUnlock()
+	argsForCall := fake.findEnvelopesInRepositoriesArgsForCall[i]
+	return argsForCall.Arg1, argsForCall.Arg2, argsForCall.Arg3
+}
+
+func (fake *FakeAgentImplementation) FindEnvelopesInRepositoriesArgs() []FakeAgentImplementationFindEnvelopesInRepositoriesArgs {
+	fake.findEnvelopesInRepositoriesMutex.RLock()
+	defer fake.findEnvelopesInRepositoriesMutex.RUnlock()
+	args := make([]FakeAgentImplementationFindEnvelopesInRepositoriesArgs, len(fake.findEnvelopesInRepositoriesArgsForCall))
+	copy(args, fake.findEnvelopesInRepositoriesArgsForCall)
+	return args
+}
+
+func (fake *FakeAgentImplementation) FindEnvelopesInRepositoriesReturns(result1 []attestation.Envelope, result2 error) {
+	fake.findEnvelopesInRepositoriesMutex.Lock()
+	defer fake.findEnvelopesInRepositoriesMutex.Unlock()
+	fake.FindEnvelopesInRepositoriesStub = nil
+	fake.findEnvelopesInRepositoriesReturns = struct {
+		result1 []attestation.Envelope
+		result2 error
+	}{result1, result2}
+}
+
+func (fake *FakeAgentImplementation) FindEnvelopesInRepositoriesReturnsOnCall(i int, result1 []attestation.Envelope, result2 error) {
+	fake.findEnvelopesInRepositoriesMutex.Lock()
+	defer fake.findEnvelopesInRepositoriesMutex.Unlock()
+	fake.FindEnvelopesInRepositoriesStub = nil
+	if fake.findEnvelopesInRepositoriesReturnsOnCall == nil {
+		fake.findEnvelopesInRepositoriesReturnsOnCall = make(map[int]struct {
+			result1 []attestation.Envelope
+			result2 error
+		})
+	}
+	fake.findEnvelopesInRepositoriesReturnsOnCall[i] = struct {
+		result1 []attestation.Envelope
 		result2 error
 	}{result1, result2}
 }
@@ -631,6 +821,49 @@ func (fake *FakeAgentImplementation) ResolvePurlReturnsOnCall(i int, result1 att
 		result1 attestation.Subject
 		result2 error
 	}{result1, result2}
+}
+
+func (fake *FakeAgentImplementation) VerifyEnvelopes(arg1 options.Options, arg2 []attestation.Envelope) {
+	var arg2Copy []attestation.Envelope
+	if arg2 != nil {
+		arg2Copy = make([]attestation.Envelope, len(arg2))
+		copy(arg2Copy, arg2)
+	}
+	fake.verifyEnvelopesMutex.Lock()
+	fake.verifyEnvelopesArgsForCall = append(fake.verifyEnvelopesArgsForCall, FakeAgentImplementationVerifyEnvelopesArgs{arg1, arg2Copy})
+	stub := fake.VerifyEnvelopesStub
+	fake.recordInvocation("VerifyEnvelopes", []interface{}{arg1, arg2Copy})
+	fake.verifyEnvelopesMutex.Unlock()
+	if stub != nil {
+		stub(arg1, arg2)
+	}
+}
+
+func (fake *FakeAgentImplementation) VerifyEnvelopesCallCount() int {
+	fake.verifyEnvelopesMutex.RLock()
+	defer fake.verifyEnvelopesMutex.RUnlock()
+	return len(fake.verifyEnvelopesArgsForCall)
+}
+
+func (fake *FakeAgentImplementation) VerifyEnvelopesCalls(stub func(options.Options, []attestation.Envelope)) {
+	fake.verifyEnvelopesMutex.Lock()
+	defer fake.verifyEnvelopesMutex.Unlock()
+	fake.VerifyEnvelopesStub = stub
+}
+
+func (fake *FakeAgentImplementation) VerifyEnvelopesArgsForCall(i int) (options.Options, []attestation.Envelope) {
+	fake.verifyEnvelopesMutex.RLock()
+	defer fake.verifyEnvelopesMutex.RUnlock()
+	argsForCall := fake.verifyEnvelopesArgsForCall[i]
+	return argsForCall.Arg1, argsForCall.Arg2
+}
+
+func (fake *FakeAgentImplementation) VerifyEnvelopesArgs() []FakeAgentImplementationVerifyEnvelopesArgs {
+	fake.verifyEnvelopesMutex.RLock()
+	defer fake.verifyEnvelopesMutex.RUnlock()
+	args := make([]FakeAgentImplementationVerifyEnvelopesArgs, len(fake.verifyEnvelopesArgsForCall))
+	copy(args, fake.verifyEnvelopesArgsForCall)
+	return args
 }
 
 func (fake *FakeAgentImplementation) Invocations() map[string][][]interface{} {
