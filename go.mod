@@ -10,6 +10,7 @@ require (
 	github.com/package-url/packageurl-go v0.1.7
 	github.com/policylabs/attestation v0.3.1
 	github.com/policylabs/collector v0.5.0
+	github.com/policylabs/signer v0.8.0
 	github.com/regclient/regclient v0.12.0
 	github.com/stretchr/testify v1.12.1
 )
@@ -168,7 +169,6 @@ require (
 	github.com/pkg/errors v0.9.1 // indirect
 	github.com/policylabs/policy v0.6.1-0.20261202205008-3ff625e4e4d9 // indirect
 	github.com/policylabs/predicates v0.6.2 // indirect
-	github.com/policylabs/signer v0.8.0 // indirect
 	github.com/protobom/protobom v0.7.0 // indirect
 	github.com/ryanuber/go-glob v1.0.0 // indirect
 	github.com/sassoftware/relic/v8 v8.2.0 // indirect

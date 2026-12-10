@@ -11,6 +11,7 @@ import (
 	"github.com/openvex/go-vex/pkg/vex"
 	"github.com/package-url/packageurl-go"
 	"github.com/policylabs/attestation"
+	sapi "github.com/policylabs/signer/api/v1"
 	"github.com/stretchr/testify/require"
 
 	"github.com/openvex/discovery/pkg/discovery"
@@ -519,4 +520,176 @@ func TestProbeDigestEnvelopes(t *testing.T) {
 	require.Error(t, err)
 	_, err = agent.ProbeSubjectEnvelopes(&intoto.ResourceDescriptor{Name: wolfiName})
 	require.Error(t, err)
+}
+
+func TestTrustedSigners(t *testing.T) {
+	t.Parallel()
+	const signer = "sigstore::https://accounts.google.com::someone@example.com"
+
+	t.Run("identity specs", func(t *testing.T) {
+		t.Parallel()
+		agent := discovery.NewAgent()
+		require.NoError(t, agent.AddTrustedSignerFromString(signer))
+		require.NoError(t, agent.AddTrustedSignerFromString(
+			`sigstore(regexp)::https://token\.actions\.githubusercontent\.com::https://github\.com/org/repo/.*`,
+		))
+		require.Error(t, agent.AddTrustedSignerFromString("not an identity"))
+		require.Error(t, agent.AddTrustedSignerFromString(""))
+	})
+
+	// The attestations in the test repository are not signed: an agent with
+	// trusted signers returns none of them, nor their documents.
+	t.Run("unsigned attestations", func(t *testing.T) {
+		t.Parallel()
+		agent := discovery.NewAgent()
+		require.NoError(t, agent.AddRepositoryFromString(testRepository))
+
+		docs, err := agent.ProbeDigest(sha256Algo, wolfiDigest)
+		require.NoError(t, err)
+		require.Len(t, docs, 1)
+
+		require.NoError(t, agent.AddTrustedSignerFromString(signer))
+
+		docs, err = agent.ProbeDigest(sha256Algo, wolfiDigest)
+		require.NoError(t, err)
+		require.Empty(t, docs)
+
+		envs, err := agent.ProbeDigestEnvelopes(sha256Algo, wolfiDigest)
+		require.NoError(t, err)
+		require.Empty(t, envs)
+
+		// Nil identities are not signers
+		open := discovery.NewAgent()
+		require.NoError(t, open.AddRepositoryFromString(testRepository))
+		open.AddTrustedSigner(nil)
+		docs, err = open.ProbeDigest(sha256Algo, wolfiDigest)
+		require.NoError(t, err)
+		require.Len(t, docs, 1)
+	})
+
+	subject := &intoto.ResourceDescriptor{Digest: map[string]string{sha256Algo: wolfiDigest}}
+	trusted := &namedEnvelope{name: "trusted"}
+	untrusted := &namedEnvelope{name: "untrusted"}
+	doc1 := &vex.VEX{Metadata: vex.Metadata{ID: doc1ID}}
+	identity := &sapi.Identity{}
+
+	newFake := func(probe discovery.VexProbe) *discoveryfakes.FakeAgentImplementation {
+		impl := &discoveryfakes.FakeAgentImplementation{}
+		impl.ParsePurlReturns(&packageurl.PackageURL{}, nil)
+		impl.GetPackageProbeReturns(probe, nil)
+		impl.ResolvePurlReturns(subject, nil)
+		impl.FindEnvelopesFromSubjectReturns([]attestation.Envelope{untrusted}, nil)
+		impl.FindEnvelopesInRepositoriesReturns([]attestation.Envelope{trusted}, nil)
+		impl.TrustedEnvelopesReturns([]attestation.Envelope{trusted})
+		impl.ExtractDocumentsReturns([]*vex.VEX{doc1, {Metadata: vex.Metadata{ID: doc1ID}}})
+		// What an agent without signers would return
+		impl.FindDocumentsFromPurlReturns([]*vex.VEX{{Metadata: vex.Metadata{ID: doc2ID}}}, nil)
+		impl.FindDocumentsFromSubjectReturns([]*vex.VEX{{Metadata: vex.Metadata{ID: doc2ID}}}, nil)
+		impl.FindDocumentsInRepositoriesReturns([]*vex.VEX{{Metadata: vex.Metadata{ID: doc2ID}}}, nil)
+		return impl
+	}
+	requireFiltered := func(t *testing.T, impl *discoveryfakes.FakeAgentImplementation, found []attestation.Envelope) {
+		t.Helper()
+		// The envelopes are verified, then filtered by the signers
+		require.Equal(t, 1, impl.VerifyEnvelopesCallCount())
+		require.Equal(t, 1, impl.TrustedEnvelopesCallCount())
+		_, envs, signers := impl.TrustedEnvelopesArgsForCall(0)
+		require.Equal(t, found, envs)
+		require.Equal(t, []*sapi.Identity{identity}, signers)
+		// And no documents are read from anywhere else
+		require.Zero(t, impl.FindDocumentsFromPurlCallCount())
+		require.Zero(t, impl.FindDocumentsFromSubjectCallCount())
+		require.Zero(t, impl.FindDocumentsInRepositoriesCallCount())
+	}
+
+	t.Run("envelopes of a purl", func(t *testing.T) {
+		t.Parallel()
+		impl := newFake(&fakeEnvelopeProbe{})
+		agent := discovery.NewAgent()
+		agent.SetImplementation(impl)
+		agent.AddTrustedSigner(identity)
+
+		envs, err := agent.ProbePurlEnvelopes(wolfiPurl)
+		require.NoError(t, err)
+		require.Equal(t, []attestation.Envelope{trusted}, envs)
+		requireFiltered(t, impl, []attestation.Envelope{untrusted, trusted})
+	})
+
+	t.Run("documents of a purl", func(t *testing.T) {
+		t.Parallel()
+		impl := newFake(&fakeEnvelopeProbe{})
+		agent := discovery.NewAgent()
+		agent.SetImplementation(impl)
+		agent.AddTrustedSigner(identity)
+
+		docs, err := agent.ProbePurl(wolfiPurl)
+		require.NoError(t, err)
+		// The documents of the trusted envelopes, deduplicated
+		require.Equal(t, []string{doc1ID}, documentIDs(docs))
+		requireFiltered(t, impl, []attestation.Envelope{untrusted, trusted})
+		_, extracted := impl.ExtractDocumentsArgsForCall(0)
+		require.Equal(t, []attestation.Envelope{trusted}, extracted)
+	})
+
+	t.Run("documents of a subject", func(t *testing.T) {
+		t.Parallel()
+		impl := newFake(&fakeEnvelopeProbe{})
+		agent := discovery.NewAgent()
+		agent.SetImplementation(impl)
+		agent.AddTrustedSigner(identity)
+
+		docs, err := agent.ProbeSubject(subject)
+		require.NoError(t, err)
+		require.Equal(t, []string{doc1ID}, documentIDs(docs))
+		requireFiltered(t, impl, []attestation.Envelope{trusted})
+	})
+
+	// Probes that cannot return attestations have nothing to verify: their
+	// documents are left out when there are trusted signers.
+	t.Run("probe without envelopes", func(t *testing.T) {
+		t.Parallel()
+		impl := newFake(&fakeSubjectProbe{})
+		agent := discovery.NewAgent()
+		agent.SetImplementation(impl)
+		agent.AddTrustedSigner(identity)
+
+		docs, err := agent.ProbePurl(wolfiPurl)
+		require.NoError(t, err)
+		require.Equal(t, []string{doc1ID}, documentIDs(docs))
+		requireFiltered(t, impl, []attestation.Envelope{trusted})
+		require.Zero(t, impl.FindEnvelopesFromSubjectCallCount())
+	})
+
+	t.Run("probe that cannot resolve the purl", func(t *testing.T) {
+		t.Parallel()
+		impl := newFake(&fakeVexProbe{})
+		impl.ExtractDocumentsReturns(nil)
+		agent := discovery.NewAgent()
+		agent.SetImplementation(impl)
+		agent.AddTrustedSigner(identity)
+
+		docs, err := agent.ProbePurl(wolfiPurl)
+		require.NoError(t, err)
+		require.Empty(t, docs)
+		require.Zero(t, impl.FindDocumentsFromPurlCallCount())
+	})
+
+	// Without trusted signers nothing is filtered
+	t.Run("no signers", func(t *testing.T) {
+		t.Parallel()
+		impl := newFake(&fakeEnvelopeProbe{})
+		agent := discovery.NewAgent()
+		agent.SetImplementation(impl)
+
+		envs, err := agent.ProbePurlEnvelopes(wolfiPurl)
+		require.NoError(t, err)
+		require.Equal(t, []attestation.Envelope{untrusted, trusted}, envs)
+		require.Zero(t, impl.TrustedEnvelopesCallCount())
+
+		docs, err := agent.ProbePurl(wolfiPurl)
+		require.NoError(t, err)
+		require.Equal(t, []string{doc2ID}, documentIDs(docs))
+		require.Zero(t, impl.TrustedEnvelopesCallCount())
+		require.Zero(t, impl.ExtractDocumentsCallCount())
+	})
 }
