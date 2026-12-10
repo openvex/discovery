@@ -22,11 +22,9 @@ import (
 	"github.com/openvex/discovery/pkg/discovery/options"
 )
 
-// PredicateTypes are the predicate types of OpenVEX attestations.
-var PredicateTypes = []cattestation.PredicateType{
-	cattestation.PredicateType(attestation.PredicateType),
-	cattestation.PredicateType(vex.TypeURI),
-}
+// PredicateTypes are the predicate types of OpenVEX attestations: the ones
+// go-vex takes as OpenVEX.
+var PredicateTypes = attestation.PredicateTypes
 
 // Context returns the context in the options set or a new background context
 // if none is defined.
